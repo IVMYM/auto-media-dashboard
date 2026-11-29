@@ -33,8 +33,8 @@ flowchart LR
 ### 1. 克隆仓库并配置环境变量
 
 ```bash
-git clone https://github.com/<你的用户名>/gdrive-nas-dashboard.git
-cd gdrive-nas-dashboard
+git clone https://github.com/IVMYM/auto-media-dashboard.git
+cd auto-media-dashboard
 cp .env.example .env
 ```
 
