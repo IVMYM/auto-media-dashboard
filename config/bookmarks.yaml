@@ -1,0 +1,21 @@
+- 快捷入口:
+    - Google Drive:
+        - abbr: GD
+          href: https://drive.google.com/drive/my-drive
+    - Google Cloud Console:
+        - abbr: GC
+          href: https://console.cloud.google.com/
+
+- TMDB 影视榜单:
+    - TMDB 热门电影:
+        - abbr: 影
+          href: https://www.themoviedb.org/movie?language=zh-CN
+    - TMDB 高分电影:
+        - abbr: 榜
+          href: https://www.themoviedb.org/movie/top-rated?language=zh-CN
+    - TMDB 热门剧集:
+        - abbr: 剧
+          href: https://www.themoviedb.org/tv?language=zh-CN
+    - TMDB 高分剧集:
+        - abbr: 追
+          href: https://www.themoviedb.org/tv/top-rated?language=zh-CN

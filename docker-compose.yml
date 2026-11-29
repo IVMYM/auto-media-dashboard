@@ -1,0 +1,47 @@
+services:
+  media-health:
+    build: ./media-health
+    container_name: media-health
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - PROWLARR_URL=${PROWLARR_INTERNAL_URL:-http://prowlarr:9696}
+      - PROWLARR_API_KEY=${HOMEPAGE_VAR_PROWLARR_KEY}
+      - RADARR_URL=${RADARR_INTERNAL_URL:-http://radarr:7878}
+      - RADARR_API_KEY=${HOMEPAGE_VAR_RADARR_KEY}
+      - SONARR_URL=${SONARR_INTERNAL_URL:-http://sonarr:8989}
+      - SONARR_API_KEY=${HOMEPAGE_VAR_SONARR_KEY}
+      - GDRIVE_MOUNT_PATH=/mnt/gdrive
+      - MONITOR_CONTAINERS=${MONITOR_CONTAINERS:-prowlarr,radarr,sonarr,homepage}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${GDRIVE_MOUNT_HOST:-/mnt/gdrive}:/mnt/gdrive:ro,rslave
+    networks:
+      - media-net
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOMEPAGE_ALLOWED_HOSTS=${HOMEPAGE_ALLOWED_HOSTS:-*}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:3000:3000"
+    volumes:
+      - ./config:/app/config
+      - ${GDRIVE_MOUNT_HOST:-/mnt/gdrive}:/mnt/gdrive:ro,rslave
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - media-health
+    networks:
+      - media-net
+
+networks:
+  media-net:
+    name: ${MEDIA_NETWORK:-media-net}
+    external: false

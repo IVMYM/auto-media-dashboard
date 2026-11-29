@@ -1,0 +1,13 @@
+- resources:
+    cpu: true
+    memory: true
+    disk: /
+    label: VPS 系统资源
+- resources:
+    disk: /mnt/gdrive
+    label: Google Drive 挂载
+- datetime:
+    text_size: lg
+    format:
+      dateStyle: medium
+      timeStyle: short
