@@ -54,7 +54,7 @@
           username: {{HOMEPAGE_VAR_QB_USER}}
           password: {{HOMEPAGE_VAR_QB_PASS}}
     - AriaNg (Aria2):
-        icon: aria2.png
+        icon: ariang.png
         href: http://{{HOMEPAGE_VAR_HOST_IP}}:6880
         description: 备用直链/磁力下载 → Movies/
         widget:
