@@ -1,0 +1,122 @@
+import { Activity, Cpu, HardDrive, Plus, RefreshCw, Search, Settings, Zap } from 'lucide-react';
+import { formatBytes } from '../api';
+import type { DashboardSnapshot } from '../types';
+
+interface Props {
+  data: DashboardSnapshot;
+  sseConnected: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onOpenSearch: () => void;
+  onOpenAddDownload: () => void;
+  onOpenSettings: () => void;
+}
+
+export function HeaderBar({
+  data,
+  sseConnected,
+  refreshing,
+  onRefresh,
+  onOpenSearch,
+  onOpenAddDownload,
+  onOpenSettings,
+}: Props) {
+  const { host } = data;
+  const gdriveOnline = host.gdrive.status === 'online';
+
+  return (
+    <header className="topbar">
+      <div className="container topbar-inner">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">
+            <Zap size={17} />
+          </div>
+          <div>
+            <h1 className="brand-title">影音自动化控制台</h1>
+            <div className="brand-sub">
+              <span className={`live-pill ${sseConnected ? '' : 'offline'}`}>
+                <span className="live-dot" />
+                {sseConnected ? 'SSE 实时推送' : '重连中'}
+              </span>
+              <span className="mono">{host.hostname || 'NAS'}</span>
+            </div>
+          </div>
+        </div>
+
+        <button
+          id="btn-global-search"
+          type="button"
+          className="search-trigger"
+          onClick={onOpenSearch}
+        >
+          <span className="search-trigger-left">
+            <Search size={15} />
+            <span>搜片名追剧、Prowlarr 搜磁力、快速跳转...</span>
+          </span>
+          <span className="kbd">⌘K /</span>
+        </button>
+
+        <div className="topbar-right">
+          <div className="sys-pills">
+            <div className="sys-pill" title={`负载: ${host.load1.toFixed(2)}`}>
+              <Cpu size={13} />
+              <span>CPU</span>
+              <strong className="mono">{host.cpuPercent.toFixed(1)}%</strong>
+            </div>
+            <div
+              className="sys-pill"
+              title={`${formatBytes(host.memUsedBytes)} / ${formatBytes(host.memTotalBytes)}`}
+            >
+              <Activity size={13} />
+              <span>内存</span>
+              <strong className="mono">{host.memPercent.toFixed(0)}%</strong>
+            </div>
+            <div className="sys-pill" title={host.gdrive.path}>
+              <HardDrive size={13} />
+              <span>GDrive</span>
+              <strong
+                className="mono"
+                style={{ color: gdriveOnline ? 'var(--green)' : 'var(--red)' }}
+              >
+                {gdriveOnline ? `${host.gdrive.latencyMs}ms` : data.health.gdriveStatus}
+              </strong>
+            </div>
+          </div>
+
+          {!data.readOnly && (
+            <button
+              id="btn-add-download"
+              type="button"
+              className="btn btn-primary"
+              onClick={onOpenAddDownload}
+            >
+              <Plus size={14} />
+              <span>新建下载</span>
+            </button>
+          )}
+
+          <button
+            id="btn-force-refresh"
+            type="button"
+            className="btn btn-icon"
+            onClick={onRefresh}
+            disabled={refreshing}
+            title="立即全量刷新 (快捷键 R)"
+          >
+            <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
+          </button>
+
+          <button
+            id="btn-open-settings"
+            type="button"
+            className="btn btn-icon"
+            onClick={onOpenSettings}
+            title="主机地址与系统设置"
+          >
+            <Settings size={15} />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

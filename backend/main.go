@@ -1,0 +1,657 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"auto-media-dashboard/internal/collectors"
+	"auto-media-dashboard/internal/config"
+	"auto-media-dashboard/internal/state"
+	"auto-media-dashboard/internal/web"
+)
+
+type Server struct {
+	cfg      config.Config
+	store    *state.Store
+	hostCol  *collectors.HostCollector
+	dockCol  *collectors.DockerCollector
+	arrCol   *collectors.ArrCollector
+	dlCol    *collectors.DownloadsCollector
+	jfCol    *collectors.JellyfinCollector
+	webHand  *web.Handler
+	demoMode bool
+
+	refreshMu   sync.Mutex
+	lastRefresh time.Time
+}
+
+func main() {
+	cfg := config.Load()
+	demoMode := strings.EqualFold(os.Getenv("DEMO_MODE"), "true")
+
+	srv := &Server{
+		cfg:      cfg,
+		store:    state.NewStore(cfg.HostIP, cfg.ReadOnlyMode),
+		hostCol:  collectors.NewHostCollector(cfg.GDriveMountPath),
+		dockCol:  collectors.NewDockerCollector(cfg.DockerSockPath, cfg.MonitorContainers),
+		arrCol:   collectors.NewArrCollector(cfg),
+		dlCol:    collectors.NewDownloadsCollector(cfg),
+		jfCol:    collectors.NewJellyfinCollector(cfg),
+		webHand:  web.NewHandler(),
+		demoMode: demoMode,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if demoMode {
+		srv.seedDemoState()
+		go srv.runDemoLoop(ctx)
+	} else {
+		// Initial parallel warmup so first HTTP request is already populated in <1ms
+		srv.refreshAll(ctx)
+		go srv.runLoops(ctx)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", srv.handleHealthz)
+	mux.HandleFunc("GET /api/health", srv.handleMediaHealth)
+	mux.HandleFunc("GET /api/snapshot", srv.handleSnapshot)
+	mux.HandleFunc("GET /api/events", srv.handleSSE)
+	mux.HandleFunc("POST /api/refresh", srv.handleRefresh)
+
+	mux.HandleFunc("GET /api/search/lookup", srv.handleLookup)
+	mux.HandleFunc("GET /api/search/prowlarr", srv.handleProwlarrSearch)
+	mux.HandleFunc("POST /api/radarr/add", srv.handleAddMovie)
+	mux.HandleFunc("POST /api/sonarr/add", srv.handleAddSeries)
+	mux.HandleFunc("POST /api/arr/search", srv.handleArrSearch)
+	mux.HandleFunc("POST /api/arr/queue/remove", srv.handleQueueRemove)
+	mux.HandleFunc("POST /api/prowlarr/test-all", srv.handleTestIndexers)
+
+	mux.HandleFunc("POST /api/downloads/add", srv.handleDownloadAdd)
+	mux.HandleFunc("POST /api/downloads/action", srv.handleDownloadAction)
+
+	mux.HandleFunc("POST /api/containers/restart", srv.handleContainerRestart)
+	mux.HandleFunc("GET /api/containers/logs", srv.handleContainerLogs)
+
+	mux.Handle("/", srv.webHand)
+
+	mainServer := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	// Backward-compatible media-health listener on :9999
+	var healthServer *http.Server
+	if cfg.HealthPort != "" && cfg.HealthPort != cfg.Port {
+		hmux := http.NewServeMux()
+		hmux.HandleFunc("/", srv.handleMediaHealth)
+		hmux.HandleFunc("/healthz", srv.handleHealthz)
+		healthServer = &http.Server{
+			Addr:              ":" + cfg.HealthPort,
+			Handler:           hmux,
+			ReadHeaderTimeout: 3 * time.Second,
+		}
+		go func() {
+			log.Printf("media-health compatibility API listening on :%s", cfg.HealthPort)
+			if err := healthServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("health server stopped: %v", err)
+			}
+		}()
+	}
+
+	go func() {
+		log.Printf("auto-media-dashboard listening on :%s (demo=%v)", cfg.Port, demoMode)
+		if err := mainServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("main server error: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = mainServer.Shutdown(shutCtx)
+	if healthServer != nil {
+		_ = healthServer.Shutdown(shutCtx)
+	}
+}
+
+func (s *Server) refreshAll(ctx context.Context) {
+	cCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	var (
+		wg         sync.WaitGroup
+		hostInfo   state.HostInfo
+		containers []state.ContainerInfo
+		arrBundle  collectors.ArrBundle
+		qbState    state.QBState
+		arState    state.Aria2State
+		dlItems    []state.DownloadItem
+		jfState    state.JellyfinState
+	)
+
+	wg.Add(5)
+	go func() {
+		defer wg.Done()
+		hostInfo = s.hostCol.Collect(s.cfg.HostIP)
+	}()
+	go func() {
+		defer wg.Done()
+		containers = s.dockCol.Collect(cCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		arrBundle = s.arrCol.CollectAll(cCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		qbState, arState, dlItems = s.dlCol.Collect(cCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		jfState = s.jfCol.Collect(cCtx)
+	}()
+	wg.Wait()
+
+	s.store.Update(func(snap *state.DashboardSnapshot, ring *[]state.SpeedPoint) {
+		snap.Host = hostInfo
+		snap.Health.Containers = containers
+		snap.Health.Alerts = arrBundle.Alerts
+		snap.Services.Prowlarr = arrBundle.Prowlarr
+		snap.Services.Radarr = arrBundle.Radarr
+		snap.Services.Sonarr = arrBundle.Sonarr
+		snap.Services.QBittorrent = qbState
+		snap.Services.Aria2 = arState
+		snap.Services.Jellyfin = jfState
+
+		totalDl := qbState.DlSpeed + arState.DlSpeed
+		totalUl := qbState.UlSpeed + arState.UlSpeed
+		*ring = append(*ring, state.SpeedPoint{
+			Timestamp: time.Now().Unix(),
+			DlSpeed:   totalDl,
+			UlSpeed:   totalUl,
+		})
+		if len(*ring) > 60 {
+			*ring = (*ring)[len(*ring)-60:]
+		}
+		history := make([]state.SpeedPoint, len(*ring))
+		copy(history, *ring)
+
+		snap.Downloads = state.DownloadsState{
+			TotalDlSpeed: totalDl,
+			TotalUlSpeed: totalUl,
+			SpeedHistory: history,
+			Items:        dlItems,
+			ArrQueue:     arrBundle.ArrQueue,
+		}
+		snap.Calendar = arrBundle.Calendar
+		snap.Wanted = arrBundle.Wanted
+		snap.Library = arrBundle.Library
+	})
+}
+
+func (s *Server) refreshFast(ctx context.Context) {
+	cCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+
+	var (
+		wg       sync.WaitGroup
+		hostInfo state.HostInfo
+		qbState  state.QBState
+		arState  state.Aria2State
+		dlItems  []state.DownloadItem
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		hostInfo = s.hostCol.Collect(s.cfg.HostIP)
+	}()
+	go func() {
+		defer wg.Done()
+		qbState, arState, dlItems = s.dlCol.Collect(cCtx)
+	}()
+	wg.Wait()
+
+	s.store.Update(func(snap *state.DashboardSnapshot, ring *[]state.SpeedPoint) {
+		snap.Host = hostInfo
+		snap.Services.QBittorrent = qbState
+		snap.Services.Aria2 = arState
+
+		totalDl := qbState.DlSpeed + arState.DlSpeed
+		totalUl := qbState.UlSpeed + arState.UlSpeed
+		*ring = append(*ring, state.SpeedPoint{
+			Timestamp: time.Now().Unix(),
+			DlSpeed:   totalDl,
+			UlSpeed:   totalUl,
+		})
+		if len(*ring) > 60 {
+			*ring = (*ring)[len(*ring)-60:]
+		}
+		history := make([]state.SpeedPoint, len(*ring))
+		copy(history, *ring)
+
+		snap.Downloads.TotalDlSpeed = totalDl
+		snap.Downloads.TotalUlSpeed = totalUl
+		snap.Downloads.SpeedHistory = history
+		snap.Downloads.Items = dlItems
+	})
+}
+
+func (s *Server) refreshMedium(ctx context.Context) {
+	cCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	containers := s.dockCol.Collect(cCtx)
+	jfState := s.jfCol.Collect(cCtx)
+	s.store.Update(func(snap *state.DashboardSnapshot, _ *[]state.SpeedPoint) {
+		snap.Health.Containers = containers
+		snap.Services.Jellyfin = jfState
+	})
+}
+
+func (s *Server) refreshSlow(ctx context.Context) {
+	cCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	arrBundle := s.arrCol.CollectAll(cCtx)
+	s.store.Update(func(snap *state.DashboardSnapshot, _ *[]state.SpeedPoint) {
+		snap.Health.Alerts = arrBundle.Alerts
+		snap.Services.Prowlarr = arrBundle.Prowlarr
+		snap.Services.Radarr = arrBundle.Radarr
+		snap.Services.Sonarr = arrBundle.Sonarr
+		snap.Downloads.ArrQueue = arrBundle.ArrQueue
+		snap.Calendar = arrBundle.Calendar
+		snap.Wanted = arrBundle.Wanted
+		snap.Library = arrBundle.Library
+	})
+}
+
+func (s *Server) runLoops(ctx context.Context) {
+	fastTick := time.NewTicker(2 * time.Second)
+	medTick := time.NewTicker(10 * time.Second)
+	slowTick := time.NewTicker(20 * time.Second)
+	defer fastTick.Stop()
+	defer medTick.Stop()
+	defer slowTick.Stop()
+
+	idleCount := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-fastTick.C:
+			if s.store.SubscriberCount() > 0 {
+				idleCount = 0
+				s.refreshFast(ctx)
+			} else {
+				idleCount++
+				if idleCount >= 6 { // every 12s when no browser is connected
+					idleCount = 0
+					s.refreshFast(ctx)
+				}
+			}
+		case <-medTick.C:
+			s.refreshMedium(ctx)
+		case <-slowTick.C:
+			s.refreshSlow(ctx)
+		}
+	}
+}
+
+// --- HTTP Handlers ---
+
+func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
+func (s *Server) handleMediaHealth(w http.ResponseWriter, _ *http.Request) {
+	payload := s.store.Get()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(payload.Health)
+}
+
+func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	payload := s.store.Get()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Snapshot-Version", strconv.FormatUint(payload.Version, 10))
+	w.Header().Set("X-Response-Time-Us", strconv.FormatInt(time.Since(start).Microseconds(), 10))
+
+	if len(payload.GzipJSON) > 0 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Vary", "Accept-Encoding")
+		_, _ = w.Write(payload.GzipJSON)
+		return
+	}
+	_, _ = w.Write(payload.RawJSON)
+}
+
+func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	// Send immediate initial snapshot
+	initPayload := s.store.Get()
+	_, _ = fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", initPayload.RawJSON)
+	flusher.Flush()
+
+	ch := s.store.Subscribe()
+	defer s.store.Unsubscribe(ch)
+
+	keepAlive := time.NewTicker(15 * time.Second)
+	defer keepAlive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case data, open := <-ch:
+			if !open {
+				return
+			}
+			_, _ = fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", data)
+			flusher.Flush()
+		case <-keepAlive.C:
+			_, _ = w.Write([]byte(": ping\n\n"))
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
+	s.refreshMu.Lock()
+	if time.Since(s.lastRefresh) < 1200*time.Millisecond {
+		s.refreshMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "cached": true})
+		return
+	}
+	s.lastRefresh = time.Now()
+	s.refreshMu.Unlock()
+
+	if !s.demoMode {
+		s.refreshAll(r.Context())
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	kind := strings.TrimSpace(r.URL.Query().Get("type"))
+	if q == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请输入搜索关键词"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, demoLookup(q))
+		return
+	}
+	res, err := s.arrCol.Lookup(r.Context(), kind, q)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleProwlarrSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请输入搜索关键词"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, demoProwlarrSearch(q))
+		return
+	}
+	res, err := s.arrCol.SearchProwlarr(r.Context(), q)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleAddMovie(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	var body struct {
+		Raw              map[string]interface{} `json:"raw"`
+		QualityProfileID int                    `json:"qualityProfileId"`
+		RootFolderPath   string                 `json:"rootFolderPath"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求格式错误"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.arrCol.AddMovie(r.Context(), body.Raw, body.QualityProfileID, body.RootFolderPath); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	go s.refreshSlow(context.Background())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleAddSeries(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	var body struct {
+		Raw              map[string]interface{} `json:"raw"`
+		QualityProfileID int                    `json:"qualityProfileId"`
+		RootFolderPath   string                 `json:"rootFolderPath"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求格式错误"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.arrCol.AddSeries(r.Context(), body.Raw, body.QualityProfileID, body.RootFolderPath); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	go s.refreshSlow(context.Background())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleArrSearch(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	var body struct {
+		Service string `json:"service"`
+		ItemID  int    `json:"itemId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求格式错误"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.arrCol.TriggerSearch(r.Context(), body.Service, body.ItemID); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleQueueRemove(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	var body struct {
+		Service   string `json:"service"`
+		ID        int    `json:"id"`
+		Blocklist bool   `json:"blocklist"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求格式错误"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.arrCol.RemoveQueueItem(r.Context(), body.Service, body.ID, body.Blocklist); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	go s.refreshSlow(context.Background())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleTestIndexers(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.arrCol.TestAllIndexers(r.Context()); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	go s.refreshSlow(context.Background())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	var body struct {
+		Source   string `json:"source"`
+		URL      string `json:"url"`
+		SavePath string `json:"savePath"`
+		Category string `json:"category"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.URL) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请提供有效的下载链接或磁力链"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.dlCol.AddDownload(r.Context(), body.Source, strings.TrimSpace(body.URL), strings.TrimSpace(body.SavePath), strings.TrimSpace(body.Category)); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	go s.refreshFast(context.Background())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDownloadAction(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	var body struct {
+		Source string `json:"source"`
+		Action string `json:"action"`
+		ID     string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求格式错误"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.dlCol.ControlDownload(r.Context(), body.Source, body.Action, body.ID); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	go s.refreshFast(context.Background())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleContainerRestart(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.ReadOnlyMode {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "只读模式已开启"})
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少容器名称"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.dockCol.RestartContainer(r.Context(), body.Name); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	go s.refreshMedium(context.Background())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleContainerLogs(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	if name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少容器名称"})
+		return
+	}
+	if s.demoMode {
+		writeJSON(w, http.StatusOK, map[string]string{
+			"name": name,
+			"logs": fmt.Sprintf("[INFO] %s initialized successfully\n[INFO] Connected to media-net bridge\n[INFO] Health check passed in 1.2ms\n", name),
+		})
+		return
+	}
+	logs, err := s.dockCol.GetContainerLogs(r.Context(), name, tail)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"name": name, "logs": logs})
+}
+
+func writeJSON(w http.ResponseWriter, status int, data interface{}) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}

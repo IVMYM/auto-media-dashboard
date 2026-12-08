@@ -1,0 +1,318 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Film, Plus, Search, Sparkles, Tv, X } from 'lucide-react';
+import { api, formatBytes } from '../api';
+import type {
+  DashboardSnapshot,
+  LookupResult,
+  ProwlarrSearchResult,
+} from '../types';
+
+interface Props {
+  open: boolean;
+  data: DashboardSnapshot;
+  onClose: () => void;
+  onToast: (msg: string, ok?: boolean) => void;
+}
+
+type SearchMode = 'library' | 'lookup' | 'prowlarr';
+
+export function CommandSearch({ open, data, onClose, onToast }: Props) {
+  const [mode, setMode] = useState<SearchMode>('lookup');
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [lookupResults, setLookupResults] = useState<LookupResult[]>([]);
+  const [prowlarrResults, setProwlarrResults] = useState<ProwlarrSearchResult[]>([]);
+  const [addingKey, setAddingKey] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setTimeout(() => inputRef.current?.focus(), 30);
+    }
+  }, [open]);
+
+  // Instant 0ms local library filter
+  const localMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return data.library.slice(0, 12);
+    return data.library
+      .filter((it) => it.title.toLowerCase().includes(q))
+      .slice(0, 20);
+  }, [data.library, query]);
+
+  if (!open) return null;
+
+  const runRemoteSearch = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const q = query.trim();
+    if (!q || mode === 'library') return;
+
+    setLoading(true);
+    try {
+      if (mode === 'lookup') {
+        const res = await api.lookupMedia(q, 'all');
+        setLookupResults(res || []);
+      } else if (mode === 'prowlarr') {
+        const res = await api.searchProwlarr(q);
+        setProwlarrResults(res || []);
+      }
+    } catch (err) {
+      onToast((err as Error).message, false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAddMedia = async (item: LookupResult) => {
+    const key = `${item.service}-${item.tmdbId || item.tvdbId}`;
+    setAddingKey(key);
+    try {
+      if (item.service === 'radarr') {
+        const prof = data.services.radarr.qualityProfiles[0]?.id || 1;
+        const root = data.services.radarr.rootFolders[0]?.path || '/movies';
+        await api.addMovie(item.raw, prof, root);
+        onToast(`已将电影《${item.title}》添加到 Radarr 并开始搜种`);
+      } else {
+        const prof = data.services.sonarr.qualityProfiles[0]?.id || 1;
+        const root = data.services.sonarr.rootFolders[0]?.path || '/tv';
+        await api.addSeries(item.raw, prof, root);
+        onToast(`已将剧集《${item.title}》添加到 Sonarr 并开始搜种`);
+      }
+    } catch (err) {
+      onToast((err as Error).message, false);
+    } finally {
+      setAddingKey(null);
+    }
+  };
+
+  const handlePushTorrent = async (r: ProwlarrSearchResult, target: 'qb' | 'aria2') => {
+    const dlUrl = r.magnetUrl || r.downloadUrl;
+    if (!dlUrl) {
+      onToast('该资源无有效磁力/种子链接', false);
+      return;
+    }
+    try {
+      await api.addDownload(target, dlUrl);
+      onToast(`已推送到 ${target === 'qb' ? 'qBittorrent' : 'Aria2'}: ${r.title.slice(0, 40)}...`);
+    } catch (err) {
+      onToast((err as Error).message, false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div className="chip-group">
+            <button
+              type="button"
+              className={`chip ${mode === 'lookup' ? 'active' : ''}`}
+              onClick={() => setMode('lookup')}
+            >
+              <Sparkles size={12} style={{ marginRight: 4, verticalAlign: -1 }} />
+              追剧 / 搜片一键入库
+            </button>
+            <button
+              type="button"
+              className={`chip ${mode === 'prowlarr' ? 'active' : ''}`}
+              onClick={() => setMode('prowlarr')}
+            >
+              <Search size={12} style={{ marginRight: 4, verticalAlign: -1 }} />
+              Prowlarr 聚合搜磁力
+            </button>
+            <button
+              type="button"
+              className={`chip ${mode === 'library' ? 'active' : ''}`}
+              onClick={() => setMode('library')}
+            >
+              本地媒体库 ({data.library.length})
+            </button>
+          </div>
+
+          <button type="button" className="btn btn-icon btn-xs" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="modal-body stack-md">
+          <form onSubmit={runRemoteSearch} style={{ display: 'flex', gap: 8 }}>
+            <input
+              ref={inputRef}
+              type="text"
+              className="input"
+              placeholder={
+                mode === 'lookup'
+                  ? '输入电影或剧集名称（支持中英文 / IMDb / TMDB），回车查找...'
+                  : mode === 'prowlarr'
+                    ? '输入关键词实时搜索所有 Prowlarr 索引器，回车搜索...'
+                    : '实时过滤本地已追踪电影与剧集...'
+              }
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {mode !== 'library' && (
+              <button type="submit" className="btn btn-primary" disabled={loading}>
+                {loading ? '搜索中...' : '搜索'}
+              </button>
+            )}
+          </form>
+
+          {mode === 'library' && (
+            <div className="list-rows">
+              {localMatches.map((m) => (
+                <div key={`${m.service}-${m.id}`} className="list-row">
+                  <div className="list-row-left">
+                    {m.service === 'radarr' ? <Film size={15} color="#f59e0b" /> : <Tv size={15} color="#38bdf8" />}
+                    <div>
+                      <div className="list-row-title">
+                        {m.title} ({m.year})
+                      </div>
+                      <div className="list-row-sub mono">
+                        {m.service === 'radarr' ? '电影' : `剧集 · ${m.episodes || ''}`}
+                        {m.sizeOnDisk > 0 ? ` · ${formatBytes(m.sizeOnDisk)}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span className={`badge ${m.hasFile ? 'green' : 'amber'}`}>
+                    {m.hasFile ? '已下载' : '等待中'}
+                  </span>
+                </div>
+              ))}
+              {localMatches.length === 0 && (
+                <div className="empty-state">本地媒体库无匹配项，可切换到“追剧 / 搜片一键入库”</div>
+              )}
+            </div>
+          )}
+
+          {mode === 'lookup' && (
+            <div className="list-rows">
+              {lookupResults.map((it, idx) => {
+                const key = `${it.service}-${it.tmdbId || it.tvdbId || idx}`;
+                return (
+                  <div key={key} className="list-row" style={{ alignItems: 'flex-start' }}>
+                    <div className="list-row-left" style={{ alignItems: 'flex-start', flex: 1 }}>
+                      {it.posterUrl ? (
+                        <img
+                          src={it.posterUrl}
+                          alt={it.title}
+                          style={{ width: 44, height: 66, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: 44,
+                            height: 66,
+                            borderRadius: 6,
+                            background: 'var(--bg-input)',
+                            display: 'grid',
+                            placeItems: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {it.service === 'radarr' ? <Film size={16} /> : <Tv size={16} />}
+                        </div>
+                      )}
+                      <div style={{ minWidth: 0 }}>
+                        <div className="list-row-title">
+                          {it.title} ({it.year || '未知'})
+                          <span
+                            className={`badge ${it.service === 'radarr' ? 'amber' : 'blue'}`}
+                            style={{ marginLeft: 8 }}
+                          >
+                            {it.service === 'radarr' ? '电影 · Radarr' : '剧集 · Sonarr'}
+                          </span>
+                          {it.rating ? (
+                            <span className="badge neutral" style={{ marginLeft: 6 }}>
+                              ★ {it.rating.toFixed(1)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--text-secondary)',
+                            marginTop: 4,
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {it.overview || '暂无简介'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="list-row-actions">
+                      {it.inLibrary ? (
+                        <span className="badge green">已在库中</span>
+                      ) : (
+                        !data.readOnly && (
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-primary"
+                            disabled={addingKey === key}
+                            onClick={() => handleAddMedia(it)}
+                          >
+                            <Plus size={12} />
+                            {addingKey === key ? '添加中...' : '添加并搜种'}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {!loading && lookupResults.length === 0 && (
+                <div className="empty-state">
+                  输入影片或剧集名称按回车，将同时查询 Radarr 与 Sonarr 元数据库并支持一键添加下载
+                </div>
+              )}
+            </div>
+          )}
+
+          {mode === 'prowlarr' && (
+            <div className="list-rows">
+              {prowlarrResults.map((r) => (
+                <div key={r.guid} className="list-row">
+                  <div className="list-row-left" style={{ flex: 1 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="list-row-title">{r.title}</div>
+                      <div className="list-row-sub mono">
+                        <span className="badge neutral" style={{ marginRight: 6 }}>{r.indexer}</span>
+                        大小 {formatBytes(r.size)} · 做种 <strong style={{ color: 'var(--green)' }}>{r.seeders}</strong> / 下载 {r.leechers}
+                      </div>
+                    </div>
+                  </div>
+                  {!data.readOnly && (
+                    <div className="list-row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-primary"
+                        onClick={() => handlePushTorrent(r, 'qb')}
+                      >
+                        <Download size={12} /> 推到 qB
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => handlePushTorrent(r, 'aria2')}
+                      >
+                        Aria2
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {!loading && prowlarrResults.length === 0 && (
+                <div className="empty-state">
+                  输入关键词按回车，直接聚合搜索 Prowlarr 全部索引器并一键推送至下载器
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
