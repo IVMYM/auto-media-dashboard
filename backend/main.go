@@ -276,13 +276,41 @@ func (s *Server) refreshSlow(ctx context.Context) {
 	})
 }
 
+func (s *Server) autoHealAlerts(ctx context.Context) {
+	if s.cfg.ReadOnly {
+		return
+	}
+	healed, disabled, err := s.arrCol.AutoHealFailedIndexers(ctx)
+	if err != nil {
+		log.Printf("auto-heal indexers error: %v", err)
+		return
+	}
+	if healed > 0 || disabled > 0 {
+		log.Printf("auto-heal indexers: recovered=%d disabled=%d", healed, disabled)
+		time.Sleep(3 * time.Second)
+		s.refreshSlow(ctx)
+	}
+}
+
 func (s *Server) runLoops(ctx context.Context) {
 	fastTick := time.NewTicker(2 * time.Second)
 	medTick := time.NewTicker(10 * time.Second)
 	slowTick := time.NewTicker(20 * time.Second)
+	healTick := time.NewTicker(10 * time.Minute)
 	defer fastTick.Stop()
 	defer medTick.Stop()
 	defer slowTick.Stop()
+	defer healTick.Stop()
+
+	// Run one initial auto-heal pass 15s after startup
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(15 * time.Second):
+			s.autoHealAlerts(ctx)
+		}
+	}()
 
 	idleCount := 0
 	for {
@@ -304,6 +332,8 @@ func (s *Server) runLoops(ctx context.Context) {
 			s.refreshMedium(ctx)
 		case <-slowTick.C:
 			s.refreshSlow(ctx)
+		case <-healTick.C:
+			go s.autoHealAlerts(ctx)
 		}
 	}
 }

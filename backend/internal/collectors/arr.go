@@ -1023,6 +1023,74 @@ func (a *ArrCollector) TestAllIndexers(ctx context.Context) error {
 	return err
 }
 
+// AutoHealFailedIndexers re-tests failed Prowlarr indexers to clear transient alerts,
+// disables indexers that have been failing continuously for >3 hours, and triggers
+// ApplicationIndexerSync so Radarr/Sonarr alerts also clear automatically.
+func (a *ArrCollector) AutoHealFailedIndexers(ctx context.Context) (int, int, error) {
+	if a.cfg.ProwlarrKey == "" {
+		return 0, 0, nil
+	}
+	hCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+
+	type idxStatus struct {
+		IndexerID      int    `json:"indexerId"`
+		InitialFailure string `json:"initialFailure"`
+		DisabledTill   string `json:"disabledTill"`
+	}
+	var before []idxStatus
+	if _, err := a.doJSON(hCtx, http.MethodGet, a.cfg.ProwlarrURL+"/api/v1/indexerstatus", a.cfg.ProwlarrKey, nil, &before); err != nil {
+		return 0, 0, err
+	}
+	if len(before) == 0 {
+		return 0, 0, nil
+	}
+
+	// Re-test all indexers to recover transient failures
+	_, _ = a.doJSON(hCtx, http.MethodPost, a.cfg.ProwlarrURL+"/api/v1/indexer/testall", a.cfg.ProwlarrKey, []interface{}{}, nil)
+
+	var after []idxStatus
+	if _, err := a.doJSON(hCtx, http.MethodGet, a.cfg.ProwlarrURL+"/api/v1/indexerstatus", a.cfg.ProwlarrKey, nil, &after); err != nil {
+		return 0, 0, err
+	}
+
+	healed := len(before) - len(after)
+	if healed < 0 {
+		healed = 0
+	}
+
+	disabled := 0
+	now := time.Now().UTC()
+	for _, st := range after {
+		if st.InitialFailure == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, st.InitialFailure)
+		if err != nil {
+			continue
+		}
+		if now.Sub(t) >= 3*time.Hour {
+			var idxObj map[string]interface{}
+			u := fmt.Sprintf("%s/api/v1/indexer/%d", a.cfg.ProwlarrURL, st.IndexerID)
+			if _, err := a.doJSON(hCtx, http.MethodGet, u, a.cfg.ProwlarrKey, nil, &idxObj); err == nil && idxObj != nil {
+				if en, _ := idxObj["enable"].(bool); en {
+					idxObj["enable"] = false
+					if _, err := a.doJSON(hCtx, http.MethodPut, u, a.cfg.ProwlarrKey, idxObj, nil); err == nil {
+						disabled++
+					}
+				}
+			}
+		}
+	}
+
+	if healed > 0 || disabled > 0 {
+		_, _ = a.doJSON(hCtx, http.MethodPost, a.cfg.ProwlarrURL+"/api/v1/command", a.cfg.ProwlarrKey, map[string]interface{}{
+			"name": "ApplicationIndexerSync",
+		}, nil)
+	}
+	return healed, disabled, nil
+}
+
 func (a *ArrCollector) RemoveQueueItem(ctx context.Context, service string, id int, blocklist bool) error {
 	var base, key string
 	switch service {
