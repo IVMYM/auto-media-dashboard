@@ -966,6 +966,7 @@ type ProwlarrSearchResult struct {
 	Protocol    string `json:"protocol"`
 	DownloadURL string `json:"downloadUrl"`
 	MagnetURL   string `json:"magnetUrl"`
+	InfoHash    string `json:"infoHash,omitempty"`
 	InfoURL     string `json:"infoUrl"`
 	PublishDate string `json:"publishDate"`
 	Age         int    `json:"age"`
@@ -997,6 +998,11 @@ func (a *ArrCollector) SearchProwlarr(ctx context.Context, query string) ([]Prow
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&results); err != nil {
 		return nil, err
+	}
+	for i := range results {
+		if results[i].MagnetURL == "" && results[i].InfoHash != "" {
+			results[i].MagnetURL = fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s", results[i].InfoHash, url.QueryEscape(results[i].Title))
+		}
 	}
 	sort.Slice(results, func(i, j int) bool {
 		return results[i].Seeders > results[j].Seeders

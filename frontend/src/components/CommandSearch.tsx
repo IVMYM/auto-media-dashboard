@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Film, Plus, Search, Sparkles, Tv, X } from 'lucide-react';
+import { Check, Copy, Download, Film, Plus, Search, Sparkles, Tv, X } from 'lucide-react';
 import { api, formatBytes } from '../api';
 import type {
   DashboardSnapshot,
@@ -23,6 +23,7 @@ export function CommandSearch({ open, data, onClose, onToast }: Props) {
   const [lookupResults, setLookupResults] = useState<LookupResult[]>([]);
   const [prowlarrResults, setProwlarrResults] = useState<ProwlarrSearchResult[]>([]);
   const [addingKey, setAddingKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -96,6 +97,34 @@ export function CommandSearch({ open, data, onClose, onToast }: Props) {
       onToast(`已推送到 ${target === 'qb' ? 'qBittorrent' : 'Aria2'}: ${r.title.slice(0, 40)}...`);
     } catch (err) {
       onToast((err as Error).message, false);
+    }
+  };
+
+  const handleCopyLink = async (r: ProwlarrSearchResult, key: string) => {
+    const link = r.magnetUrl || r.downloadUrl;
+    if (!link) {
+      onToast('该资源无有效磁力/种子链接', false);
+      return;
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(link);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = link;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedKey(key);
+      onToast(r.magnetUrl ? '已复制磁力链接' : '已复制种子链接');
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+    } catch {
+      onToast('复制失败，请手动选中链接复制', false);
     }
   };
 
@@ -273,40 +302,82 @@ export function CommandSearch({ open, data, onClose, onToast }: Props) {
 
           {mode === 'prowlarr' && (
             <div className="list-rows">
-              {prowlarrResults.map((r) => (
-                <div key={r.guid} className="list-row">
-                  <div className="list-row-left" style={{ flex: 1 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="list-row-title">{r.title}</div>
-                      <div className="list-row-sub mono">
-                        <span className="badge neutral" style={{ marginRight: 6 }}>{r.indexer}</span>
-                        大小 {formatBytes(r.size)} · 做种 <strong style={{ color: 'var(--green)' }}>{r.seeders}</strong> / 下载 {r.leechers}
+              {prowlarrResults.map((r, idx) => {
+                const rowKey = `${r.guid || r.title}-${idx}`;
+                const link = r.magnetUrl || r.downloadUrl;
+                const isMagnet = Boolean(r.magnetUrl);
+                const isCopied = copiedKey === rowKey;
+                return (
+                  <div key={rowKey} className="list-row" style={{ alignItems: 'flex-start' }}>
+                    <div className="list-row-left" style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ minWidth: 0, width: '100%' }}>
+                        <div className="list-row-title">{r.title}</div>
+                        <div className="list-row-sub mono">
+                          <span className="badge neutral" style={{ marginRight: 6 }}>{r.indexer}</span>
+                          大小 {formatBytes(r.size)} · 做种 <strong style={{ color: 'var(--green)' }}>{r.seeders}</strong> / 下载 {r.leechers}
+                        </div>
+                        {link && (
+                          <div
+                            className="mono"
+                            title={link}
+                            onClick={() => handleCopyLink(r, rowKey)}
+                            style={{
+                              marginTop: 6,
+                              padding: '4px 8px',
+                              borderRadius: 6,
+                              background: 'var(--bg-input)',
+                              border: '1px solid var(--border)',
+                              fontSize: 11,
+                              color: 'var(--text-secondary)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              cursor: 'pointer',
+                              userSelect: 'all',
+                            }}
+                          >
+                            {link}
+                          </div>
+                        )}
                       </div>
                     </div>
-                  </div>
-                  {!data.readOnly && (
-                    <div className="list-row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-primary"
-                        onClick={() => handlePushTorrent(r, 'qb')}
-                      >
-                        <Download size={12} /> 推到 qB
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-xs"
-                        onClick={() => handlePushTorrent(r, 'aria2')}
-                      >
-                        Aria2
-                      </button>
+                    <div className="list-row-actions" style={{ flexShrink: 0 }}>
+                      {link && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => handleCopyLink(r, rowKey)}
+                          title={isMagnet ? '复制磁力链接' : '复制种子链接'}
+                        >
+                          {isCopied ? <Check size={12} color="var(--green)" /> : <Copy size={12} />}
+                          {isCopied ? '已复制' : isMagnet ? '复制磁力' : '复制链接'}
+                        </button>
+                      )}
+                      {!data.readOnly && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-primary"
+                            onClick={() => handlePushTorrent(r, 'qb')}
+                          >
+                            <Download size={12} /> 推到 qB
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            onClick={() => handlePushTorrent(r, 'aria2')}
+                          >
+                            Aria2
+                          </button>
+                        </>
+                      )}
                     </div>
-                  )}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
               {!loading && prowlarrResults.length === 0 && (
                 <div className="empty-state">
-                  输入关键词按回车，直接聚合搜索 Prowlarr 全部索引器并一键推送至下载器
+                  输入关键词按回车，直接聚合搜索 Prowlarr 全部索引器，支持查看/复制磁力或一键推送至下载器
                 </div>
               )}
             </div>

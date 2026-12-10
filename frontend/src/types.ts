@@ -339,6 +339,7 @@ export interface ProwlarrSearchResult {
   protocol: string;
   downloadUrl: string;
   magnetUrl: string;
+  infoHash?: string;
   infoUrl: string;
   publishDate: string;
   age: number;
