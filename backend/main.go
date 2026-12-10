@@ -277,7 +277,7 @@ func (s *Server) refreshSlow(ctx context.Context) {
 }
 
 func (s *Server) autoHealAlerts(ctx context.Context) {
-	if s.cfg.ReadOnly {
+	if s.cfg.ReadOnlyMode {
 		return
 	}
 	healed, disabled, err := s.arrCol.AutoHealFailedIndexers(ctx)
