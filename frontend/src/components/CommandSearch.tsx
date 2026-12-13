@@ -32,14 +32,19 @@ export function CommandSearch({ open, data, onClose, onToast }: Props) {
     }
   }, [open]);
 
-  // Instant 0ms local library filter
+  // Instant 0ms local library filter (only downloaded items)
+  const downloadedLibrary = useMemo(
+    () => data.library.filter((it) => it.hasFile || it.sizeOnDisk > 0),
+    [data.library]
+  );
+
   const localMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return data.library.slice(0, 12);
-    return data.library
+    if (!q) return downloadedLibrary.slice(0, 12);
+    return downloadedLibrary
       .filter((it) => it.title.toLowerCase().includes(q))
       .slice(0, 20);
-  }, [data.library, query]);
+  }, [downloadedLibrary, query]);
 
   if (!open) return null;
 
@@ -154,7 +159,7 @@ export function CommandSearch({ open, data, onClose, onToast }: Props) {
               className={`chip ${mode === 'library' ? 'active' : ''}`}
               onClick={() => setMode('library')}
             >
-              本地媒体库 ({data.library.length})
+              本地媒体库 ({downloadedLibrary.length})
             </button>
           </div>
 

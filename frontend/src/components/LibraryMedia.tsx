@@ -9,25 +9,29 @@ interface Props {
 }
 
 export function LibraryMedia({ data, hostIp }: Props) {
-  const [filter, setFilter] = useState<'all' | 'radarr' | 'sonarr' | 'missing'>('all');
+  const [filter, setFilter] = useState<'all' | 'radarr' | 'sonarr'>('all');
   const [q, setQ] = useState('');
 
   const { jellyfin } = data.services;
   const proto = window.location.protocol === 'https:' ? 'https' : 'http';
   const jellyfinUrl = `${proto}://${hostIp}:${jellyfin.externalPort || 8096}`;
 
+  const downloadedLibrary = useMemo(
+    () => data.library.filter((it) => it.hasFile || it.sizeOnDisk > 0),
+    [data.library]
+  );
+
   const items = useMemo(() => {
     const kw = q.trim().toLowerCase();
-    return data.library
+    return downloadedLibrary
       .filter((it) => {
         if (kw && !it.title.toLowerCase().includes(kw)) return false;
         if (filter === 'radarr') return it.service === 'radarr';
         if (filter === 'sonarr') return it.service === 'sonarr';
-        if (filter === 'missing') return !it.hasFile;
         return true;
       })
       .slice(0, 60);
-  }, [data.library, filter, q]);
+  }, [downloadedLibrary, filter, q]);
 
   return (
     <div className="stack-md">
@@ -86,7 +90,7 @@ export function LibraryMedia({ data, hostIp }: Props) {
                 className={`chip ${filter === 'all' ? 'active' : ''}`}
                 onClick={() => setFilter('all')}
               >
-                全部 ({data.library.length})
+                全部已下载 ({downloadedLibrary.length})
               </button>
               <button
                 type="button"
@@ -101,13 +105,6 @@ export function LibraryMedia({ data, hostIp }: Props) {
                 onClick={() => setFilter('sonarr')}
               >
                 剧集
-              </button>
-              <button
-                type="button"
-                className={`chip ${filter === 'missing' ? 'active' : ''}`}
-                onClick={() => setFilter('missing')}
-              >
-                未完整
               </button>
             </div>
             <input
