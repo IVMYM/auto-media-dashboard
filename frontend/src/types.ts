@@ -363,3 +363,19 @@ export interface ProwlarrSearchResult {
   publishDate: string;
   age: number;
 }
+
+export interface DiscoverItem {
+  service: 'radarr';
+  title: string;
+  year: number;
+  overview: string;
+  posterUrl: string;
+  tmdbId: number;
+  rating: number;
+  genres?: string[];
+  isRecommendation: boolean;
+  isTrending: boolean;
+  isPopular: boolean;
+  inLibrary: boolean;
+  raw: Record<string, unknown>;
+}

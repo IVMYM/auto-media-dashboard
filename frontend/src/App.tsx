@@ -223,7 +223,7 @@ export function App() {
             onClick={() => setTab('calendar')}
           >
             <CalendarDays size={15} />
-            <span>追更日历 & 缺失</span>
+            <span>发现推荐 & 追更</span>
             {data.wanted.length > 0 && (
               <span className="tab-badge">{data.wanted.length}</span>
             )}

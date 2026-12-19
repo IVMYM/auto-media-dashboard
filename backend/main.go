@@ -32,8 +32,11 @@ type Server struct {
 	webHand   *web.Handler
 	demoMode bool
 
-	refreshMu   sync.Mutex
-	lastRefresh time.Time
+	refreshMu     sync.Mutex
+	lastRefresh   time.Time
+	discoverMu    sync.Mutex
+	discoverCache []collectors.DiscoverItem
+	discoverAt    time.Time
 }
 
 func main() {
@@ -76,6 +79,7 @@ func main() {
 	mux.HandleFunc("GET /api/search/prowlarr", srv.handleProwlarrSearch)
 	mux.HandleFunc("POST /api/radarr/add", srv.handleAddMovie)
 	mux.HandleFunc("POST /api/sonarr/add", srv.handleAddSeries)
+	mux.HandleFunc("GET /api/discover", srv.handleDiscover)
 	mux.HandleFunc("POST /api/arr/search", srv.handleArrSearch)
 	mux.HandleFunc("POST /api/arr/queue/remove", srv.handleQueueRemove)
 	mux.HandleFunc("POST /api/prowlarr/test-all", srv.handleTestIndexers)
@@ -357,6 +361,42 @@ func (s *Server) runLoops(ctx context.Context) {
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
+func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
+	snap := s.store.Get().Snapshot
+	inLib := make(map[int]bool)
+	for _, m := range snap.Library {
+		if m.Service == "radarr" && m.TmdbID > 0 {
+			inLib[m.TmdbID] = true
+		}
+	}
+
+	s.discoverMu.Lock()
+	if len(s.discoverCache) > 0 && time.Since(s.discoverAt) < 10*time.Minute && r.URL.Query().Get("refresh") != "1" {
+		items := make([]collectors.DiscoverItem, len(s.discoverCache))
+		copy(items, s.discoverCache)
+		s.discoverMu.Unlock()
+		for i := range items {
+			if inLib[items[i].TmdbID] {
+				items[i].InLibrary = true
+			}
+		}
+		writeJSON(w, http.StatusOK, items)
+		return
+	}
+	s.discoverMu.Unlock()
+
+	items, err := s.arrCol.DiscoverMovies(r.Context(), inLib)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.discoverMu.Lock()
+	s.discoverCache = items
+	s.discoverAt = time.Now()
+	s.discoverMu.Unlock()
+	writeJSON(w, http.StatusOK, items)
 }
 
 func (s *Server) handleMediaHealth(w http.ResponseWriter, _ *http.Request) {

@@ -1105,3 +1105,82 @@ func (a *ArrCollector) RemoveQueueItem(ctx context.Context, service string, id i
 	_, err := a.doJSON(ctx, http.MethodDelete, u, key, nil, nil)
 	return err
 }
+
+type DiscoverItem struct {
+	Service          string                 `json:"service"`
+	Title            string                 `json:"title"`
+	Year             int                    `json:"year"`
+	Overview         string                 `json:"overview"`
+	PosterURL        string                 `json:"posterUrl"`
+	TmdbID           int                    `json:"tmdbId"`
+	Rating           float64                `json:"rating"`
+	Genres           []string               `json:"genres"`
+	IsRecommendation bool                   `json:"isRecommendation"`
+	IsTrending       bool                   `json:"isTrending"`
+	IsPopular        bool                   `json:"isPopular"`
+	InLibrary        bool                   `json:"inLibrary"`
+	Raw              map[string]interface{} `json:"raw"`
+}
+
+func (a *ArrCollector) DiscoverMovies(ctx context.Context, inLibTmdb map[int]bool) ([]DiscoverItem, error) {
+	if a.cfg.RadarrKey == "" {
+		return []DiscoverItem{}, nil
+	}
+	dCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	u := a.cfg.RadarrURL + "/api/v3/importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true"
+	var rawList []map[string]interface{}
+	if _, err := a.doJSON(dCtx, http.MethodGet, u, a.cfg.RadarrKey, nil, &rawList); err != nil {
+		return nil, err
+	}
+
+	out := make([]DiscoverItem, 0, len(rawList))
+	for _, m := range rawList {
+		tmdbID := int(asFloat(m["tmdbId"]))
+		title, _ := m["title"].(string)
+		if title == "" {
+			continue
+		}
+		poster, _ := m["remotePoster"].(string)
+		if poster == "" {
+			poster = extractPoster(m["images"])
+		}
+		overview, _ := m["overview"].(string)
+		var genres []string
+		if gs, ok := m["genres"].([]interface{}); ok {
+			for _, g := range gs {
+				if s, ok := g.(string); ok {
+					genres = append(genres, s)
+				}
+			}
+		}
+		rating := extractRating(m["ratings"])
+		isRec, _ := m["isRecommendation"].(bool)
+		isTrd, _ := m["isTrending"].(bool)
+		isPop, _ := m["isPopular"].(bool)
+		inLib := inLibTmdb[tmdbID]
+		if !inLib {
+			if b, ok := m["isExisting"].(bool); ok && b {
+				inLib = true
+			}
+		}
+
+		out = append(out, DiscoverItem{
+			Service:          "radarr",
+			Title:            title,
+			Year:             int(asFloat(m["year"])),
+			Overview:         overview,
+			PosterURL:        poster,
+			TmdbID:           tmdbID,
+			Rating:           rating,
+			Genres:           genres,
+			IsRecommendation: isRec,
+			IsTrending:       isTrd,
+			IsPopular:        isPop,
+			InLibrary:        inLib,
+			Raw:              m,
+		})
+	}
+	return out, nil
+}

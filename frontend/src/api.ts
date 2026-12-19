@@ -1,4 +1,4 @@
-import type { DashboardSnapshot, LookupResult, ProwlarrSearchResult } from './types';
+import type { DashboardSnapshot, DiscoverItem, LookupResult, ProwlarrSearchResult } from './types';
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -77,6 +77,9 @@ export const api = {
 
   getContainerLogs: (name: string, tail = 150) =>
     apiFetch<{ name: string; logs: string }>(`/api/containers/logs?name=${encodeURIComponent(name)}&tail=${tail}`),
+
+  discover: (refresh = false) =>
+    apiFetch<DiscoverItem[]>(`/api/discover${refresh ? '?refresh=1' : ''}`),
 };
 
 export function formatBytes(bytes: number, decimals = 1): string {
