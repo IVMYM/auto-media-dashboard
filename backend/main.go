@@ -389,7 +389,7 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
 
 	items, err := s.arrCol.DiscoverMovies(r.Context(), inLib)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	s.discoverMu.Lock()
