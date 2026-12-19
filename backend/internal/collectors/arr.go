@@ -1135,17 +1135,56 @@ func (a *ArrCollector) DiscoverMovies(ctx context.Context, inLibTmdb map[int]boo
 		return nil, err
 	}
 
+	toInt := func(v interface{}) int {
+		if f, ok := v.(float64); ok {
+			return int(f)
+		}
+		return 0
+	}
+	getPoster := func(m map[string]interface{}) string {
+		if p, ok := m["remotePoster"].(string); ok && p != "" {
+			return p
+		}
+		if imgs, ok := m["images"].([]interface{}); ok {
+			for _, im := range imgs {
+				if mp, ok := im.(map[string]interface{}); ok {
+					if ct, _ := mp["coverType"].(string); ct == "poster" {
+						if u, _ := mp["remoteUrl"].(string); u != "" {
+							return u
+						}
+					}
+				}
+			}
+		}
+		return ""
+	}
+	getRating := func(v interface{}) float64 {
+		rm, ok := v.(map[string]interface{})
+		if !ok {
+			return 0
+		}
+		for _, k := range []string{"tmdb", "imdb", "value"} {
+			if k == "value" {
+				if f, ok := rm[k].(float64); ok && f > 0 {
+					return f
+				}
+			} else if sub, ok := rm[k].(map[string]interface{}); ok {
+				if f, ok := sub["value"].(float64); ok && f > 0 {
+					return f
+				}
+			}
+		}
+		return 0
+	}
+
 	out := make([]DiscoverItem, 0, len(rawList))
 	for _, m := range rawList {
-		tmdbID := int(asFloat(m["tmdbId"]))
+		tmdbID := toInt(m["tmdbId"])
 		title, _ := m["title"].(string)
 		if title == "" {
 			continue
 		}
-		poster, _ := m["remotePoster"].(string)
-		if poster == "" {
-			poster = extractPoster(m["images"])
-		}
+		poster := getPoster(m)
 		overview, _ := m["overview"].(string)
 		var genres []string
 		if gs, ok := m["genres"].([]interface{}); ok {
@@ -1155,7 +1194,7 @@ func (a *ArrCollector) DiscoverMovies(ctx context.Context, inLibTmdb map[int]boo
 				}
 			}
 		}
-		rating := extractRating(m["ratings"])
+		rating := getRating(m["ratings"])
 		isRec, _ := m["isRecommendation"].(bool)
 		isTrd, _ := m["isTrending"].(bool)
 		isPop, _ := m["isPopular"].(bool)
@@ -1169,7 +1208,7 @@ func (a *ArrCollector) DiscoverMovies(ctx context.Context, inLibTmdb map[int]boo
 		out = append(out, DiscoverItem{
 			Service:          "radarr",
 			Title:            title,
-			Year:             int(asFloat(m["year"])),
+			Year:             toInt(m["year"]),
 			Overview:         overview,
 			PosterURL:        poster,
 			TmdbID:           tmdbID,
