@@ -120,7 +120,9 @@ export function LibraryMedia({ data, hostIp }: Props) {
         <div className="panel-body">
           <div className="media-grid">
             {items.map((it) => {
-              const watchUrl = `${jellyfinUrl}/web/index.html#!/search.html?query=${encodeURIComponent(it.title)}`;
+              const watchUrl = it.jellyfinId
+                ? `${jellyfinUrl}/web/index.html#!/details?id=${encodeURIComponent(it.jellyfinId)}`
+                : `${jellyfinUrl}/web/index.html#!/search.html?query=${encodeURIComponent(it.title)}`;
               return (
                 <a
                   key={`${it.service}-${it.id}`}

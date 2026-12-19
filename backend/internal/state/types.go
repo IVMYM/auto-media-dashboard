@@ -324,6 +324,7 @@ type LibraryItem struct {
 	PosterURL  string  `json:"posterUrl,omitempty"`
 	TmdbID     int     `json:"tmdbId,omitempty"`
 	TvdbID     int     `json:"tvdbId,omitempty"`
+	JellyfinID string  `json:"jellyfinId,omitempty"`
 	Rating     float64 `json:"rating,omitempty"`
 	Episodes   string  `json:"episodes,omitempty"`
 }

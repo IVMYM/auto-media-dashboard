@@ -42,7 +42,7 @@ func (j *JellyfinCollector) doGet(ctx context.Context, base, path string, out in
 		return 0, err
 	}
 	if j.cfg.JellyfinKey != "" {
-		req.Header.Set("X-Emby-Token", j.cfg.JellyfinKey)
+		req.Header.Set("Authorization", fmt.Sprintf(`MediaBrowser Token="%s"`, j.cfg.JellyfinKey))
 	}
 	resp, err := j.client.Do(req)
 	lat := float64(int(float64(time.Since(start).Microseconds())/100.0)) / 10.0
@@ -208,4 +208,47 @@ func (j *JellyfinCollector) Collect(ctx context.Context) state.JellyfinState {
 	}
 
 	return st
+}
+
+type JellyfinIDMap struct {
+	ByTmdb map[int]string
+	ByTvdb map[int]string
+}
+
+func (j *JellyfinCollector) CollectWithIDs(ctx context.Context) (state.JellyfinState, JellyfinIDMap) {
+	st := j.Collect(ctx)
+	ids := JellyfinIDMap{
+		ByTmdb: map[int]string{},
+		ByTvdb: map[int]string{},
+	}
+	if !st.Online || j.cfg.JellyfinKey == "" {
+		return st, ids
+	}
+	j.mu.Lock()
+	base := j.resolved
+	j.mu.Unlock()
+
+	var resp struct {
+		Items []struct {
+			ID          string            `json:"Id"`
+			ProviderIds map[string]string `json:"ProviderIds"`
+		} `json:"Items"`
+	}
+	if _, err := j.doGet(ctx, base, "/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds", &resp); err == nil {
+		for _, it := range resp.Items {
+			if t, ok := it.ProviderIds["Tmdb"]; ok && t != "" {
+				var v int
+				if _, err := fmt.Sscanf(t, "%d", &v); err == nil && v > 0 {
+					ids.ByTmdb[v] = it.ID
+				}
+			}
+			if t, ok := it.ProviderIds["Tvdb"]; ok && t != "" {
+				var v int
+				if _, err := fmt.Sscanf(t, "%d", &v); err == nil && v > 0 {
+					ids.ByTvdb[v] = it.ID
+				}
+			}
+		}
+	}
+	return st, ids
 }

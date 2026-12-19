@@ -284,6 +284,7 @@ export interface LibraryItem {
   posterUrl?: string;
   tmdbId?: number;
   tvdbId?: number;
+  jellyfinId?: string;
   rating?: number;
   episodes?: string;
 }
@@ -341,6 +342,7 @@ export interface LookupResult {
   posterUrl: string;
   tmdbId?: number;
   tvdbId?: number;
+  jellyfinId?: string;
   rating?: number;
   inLibrary: boolean;
   libraryId?: number;

@@ -37,6 +37,8 @@ type Server struct {
 	discoverMu    sync.Mutex
 	discoverCache []collectors.DiscoverItem
 	discoverAt    time.Time
+	jfIDsMu       sync.RWMutex
+	jfIDs         collectors.JellyfinIDMap
 }
 
 func main() {
@@ -146,6 +148,7 @@ func (s *Server) refreshAll(ctx context.Context) {
 		arState    state.Aria2State
 		dlItems    []state.DownloadItem
 		jfState    state.JellyfinState
+		jfIDs      collectors.JellyfinIDMap
 		gdUpload   state.GDriveUploadState
 	)
 
@@ -168,13 +171,18 @@ func (s *Server) refreshAll(ctx context.Context) {
 	}()
 	go func() {
 		defer wg.Done()
-		jfState = s.jfCol.Collect(cCtx)
+		jfState, jfIDs = s.jfCol.CollectWithIDs(cCtx)
 	}()
 	go func() {
 		defer wg.Done()
 		gdUpload = s.rcloneCol.Collect(cCtx)
 	}()
 	wg.Wait()
+
+	s.jfIDsMu.Lock()
+	s.jfIDs = jfIDs
+	s.jfIDsMu.Unlock()
+	applyJellyfinIDs(arrBundle.Library, jfIDs)
 
 	s.store.Update(func(snap *state.DashboardSnapshot, ring *[]state.SpeedPoint) {
 		snap.Host = hostInfo
@@ -267,14 +275,33 @@ func (s *Server) refreshFast(ctx context.Context) {
 	})
 }
 
+func applyJellyfinIDs(lib []state.LibraryItem, jfIDs collectors.JellyfinIDMap) {
+	for i := range lib {
+		it := &lib[i]
+		if it.Service == "radarr" && it.TmdbID > 0 {
+			if id, ok := jfIDs.ByTmdb[it.TmdbID]; ok {
+				it.JellyfinID = id
+			}
+		} else if it.Service == "sonarr" && it.TvdbID > 0 {
+			if id, ok := jfIDs.ByTvdb[it.TvdbID]; ok {
+				it.JellyfinID = id
+			}
+		}
+	}
+}
+
 func (s *Server) refreshMedium(ctx context.Context) {
 	cCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	containers := s.dockCol.Collect(cCtx)
-	jfState := s.jfCol.Collect(cCtx)
+	jfState, jfIDs := s.jfCol.CollectWithIDs(cCtx)
+	s.jfIDsMu.Lock()
+	s.jfIDs = jfIDs
+	s.jfIDsMu.Unlock()
 	s.store.Update(func(snap *state.DashboardSnapshot, _ *[]state.SpeedPoint) {
 		snap.Health.Containers = containers
 		snap.Services.Jellyfin = jfState
+		applyJellyfinIDs(snap.Library, jfIDs)
 	})
 }
 
@@ -282,6 +309,10 @@ func (s *Server) refreshSlow(ctx context.Context) {
 	cCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	arrBundle := s.arrCol.CollectAll(cCtx)
+	s.jfIDsMu.RLock()
+	jfIDs := s.jfIDs
+	s.jfIDsMu.RUnlock()
+	applyJellyfinIDs(arrBundle.Library, jfIDs)
 	s.store.Update(func(snap *state.DashboardSnapshot, _ *[]state.SpeedPoint) {
 		snap.Health.Alerts = arrBundle.Alerts
 		snap.Services.Prowlarr = arrBundle.Prowlarr
