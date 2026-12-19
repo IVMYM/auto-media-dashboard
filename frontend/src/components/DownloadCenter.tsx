@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CloudUpload,
   Pause,
   Play,
   Plus,
@@ -159,6 +160,86 @@ export function DownloadCenter({ data, onOpenAddDownload, onToast }: Props) {
         </div>
         <SpeedSparkline points={data.downloads.speedHistory} />
       </div>
+
+      {/* Google Drive Real-Time Upload Queue */}
+      {(() => {
+        const gd = data.downloads.gdriveUpload;
+        const activeItems = gd?.items || [];
+        const hasActivity = (gd?.activeCount || 0) > 0 || (gd?.queuedCount || 0) > 0 || activeItems.length > 0;
+        return (
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <CloudUpload size={16} color="#10b981" />
+                Google Drive 实时上传队列
+              </h2>
+              <div className="chip-group">
+                <span className={`badge ${hasActivity ? 'green' : 'neutral'} mono`}>
+                  上传速率 {formatSpeed(gd?.totalSpeed || 0)}
+                </span>
+                <span className="badge blue mono">
+                  上传中 {gd?.activeCount || 0}
+                </span>
+                <span className="badge amber mono">
+                  待上传 {gd?.queuedCount || 0}
+                </span>
+                {(gd?.cacheBytes || 0) > 0 && (
+                  <span className="badge neutral mono">
+                    缓存 {formatBytes(gd?.cacheBytes || 0)}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="panel-body">
+              {activeItems.length > 0 ? (
+                <div className="dl-list">
+                  {activeItems.map((u, idx) => (
+                    <div key={`${u.source}-${u.name}-${idx}`} className="dl-item">
+                      <div className="dl-item-head">
+                        <div className="dl-item-title-wrap">
+                          <span className={`badge ${u.source === 'rclone-mount' ? 'blue' : 'green'}`}>
+                            {u.source === 'rclone-mount' ? 'Mount' : 'Move'}
+                          </span>
+                          <span className="dl-item-name" title={u.name}>
+                            {u.name}
+                          </span>
+                        </div>
+                        <div className="dl-item-meta mono">
+                          <span style={{ color: '#10b981', fontWeight: 600 }}>
+                            {formatSpeed(u.speed)}
+                          </span>
+                          <span>{u.progress.toFixed(1)}%</span>
+                          {u.size > 0 && (
+                            <span>
+                              {formatBytes(u.bytes)} / {formatBytes(u.size)}
+                            </span>
+                          )}
+                          {u.eta > 0 && <span>ETA {formatETA(u.eta)}</span>}
+                        </div>
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className="progress-fill"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, u.progress))}%`,
+                            background: 'linear-gradient(90deg, #10b981, #34d399)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state" style={{ padding: '16px 12px' }}>
+                  {(gd?.queuedCount || 0) > 0
+                    ? `有 ${gd?.queuedCount} 个文件排队等待上传至 Google Drive...`
+                    : '当前无正在上传至 Google Drive 的任务'}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Unified Download Queue */}
       <div className="panel">

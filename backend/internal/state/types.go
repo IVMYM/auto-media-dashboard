@@ -262,12 +262,31 @@ type ArrQueueItem struct {
 	ErrorMessage   string  `json:"errorMessage,omitempty"`
 }
 
+type GDriveUploadItem struct {
+	Name     string  `json:"name"`
+	Source   string  `json:"source"` // rclone-mount | rclone-move
+	Bytes    int64   `json:"bytes"`
+	Size     int64   `json:"size"`
+	Progress float64 `json:"progress"` // 0..100
+	Speed    int64   `json:"speed"`    // bytes/sec
+	ETA      int64   `json:"eta"`      // seconds
+}
+
+type GDriveUploadState struct {
+	TotalSpeed  int64              `json:"totalSpeed"`
+	ActiveCount int                `json:"activeCount"`
+	QueuedCount int                `json:"queuedCount"`
+	CacheBytes  int64              `json:"cacheBytes"`
+	Items       []GDriveUploadItem `json:"items"`
+}
+
 type DownloadsState struct {
-	TotalDlSpeed int64          `json:"totalDlSpeed"`
-	TotalUlSpeed int64          `json:"totalUlSpeed"`
-	SpeedHistory []SpeedPoint   `json:"speedHistory"`
-	Items        []DownloadItem `json:"items"`
-	ArrQueue     []ArrQueueItem `json:"arrQueue"`
+	TotalDlSpeed int64             `json:"totalDlSpeed"`
+	TotalUlSpeed int64             `json:"totalUlSpeed"`
+	SpeedHistory []SpeedPoint      `json:"speedHistory"`
+	Items        []DownloadItem    `json:"items"`
+	ArrQueue     []ArrQueueItem    `json:"arrQueue"`
+	GDriveUpload GDriveUploadState `json:"gdriveUpload"`
 }
 
 type CalendarItem struct {

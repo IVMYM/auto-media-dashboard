@@ -26,9 +26,10 @@ type Server struct {
 	hostCol  *collectors.HostCollector
 	dockCol  *collectors.DockerCollector
 	arrCol   *collectors.ArrCollector
-	dlCol    *collectors.DownloadsCollector
-	jfCol    *collectors.JellyfinCollector
-	webHand  *web.Handler
+	dlCol     *collectors.DownloadsCollector
+	jfCol     *collectors.JellyfinCollector
+	rcloneCol *collectors.RcloneCollector
+	webHand   *web.Handler
 	demoMode bool
 
 	refreshMu   sync.Mutex
@@ -45,9 +46,10 @@ func main() {
 		hostCol:  collectors.NewHostCollector(cfg.GDriveMountPath),
 		dockCol:  collectors.NewDockerCollector(cfg.DockerSockPath, cfg.MonitorContainers),
 		arrCol:   collectors.NewArrCollector(cfg),
-		dlCol:    collectors.NewDownloadsCollector(cfg),
-		jfCol:    collectors.NewJellyfinCollector(cfg),
-		webHand:  web.NewHandler(),
+		dlCol:     collectors.NewDownloadsCollector(cfg),
+		jfCol:     collectors.NewJellyfinCollector(cfg),
+		rcloneCol: collectors.NewRcloneCollector(),
+		webHand:   web.NewHandler(),
 		demoMode: demoMode,
 	}
 
@@ -140,9 +142,10 @@ func (s *Server) refreshAll(ctx context.Context) {
 		arState    state.Aria2State
 		dlItems    []state.DownloadItem
 		jfState    state.JellyfinState
+		gdUpload   state.GDriveUploadState
 	)
 
-	wg.Add(5)
+	wg.Add(6)
 	go func() {
 		defer wg.Done()
 		hostInfo = s.hostCol.Collect(s.cfg.HostIP)
@@ -162,6 +165,10 @@ func (s *Server) refreshAll(ctx context.Context) {
 	go func() {
 		defer wg.Done()
 		jfState = s.jfCol.Collect(cCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		gdUpload = s.rcloneCol.Collect(cCtx)
 	}()
 	wg.Wait()
 
@@ -195,6 +202,7 @@ func (s *Server) refreshAll(ctx context.Context) {
 			SpeedHistory: history,
 			Items:        dlItems,
 			ArrQueue:     arrBundle.ArrQueue,
+			GDriveUpload: gdUpload,
 		}
 		snap.Calendar = arrBundle.Calendar
 		snap.Wanted = arrBundle.Wanted
@@ -212,8 +220,9 @@ func (s *Server) refreshFast(ctx context.Context) {
 		qbState  state.QBState
 		arState  state.Aria2State
 		dlItems  []state.DownloadItem
+		gdUpload state.GDriveUploadState
 	)
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		hostInfo = s.hostCol.Collect(s.cfg.HostIP)
@@ -221,6 +230,10 @@ func (s *Server) refreshFast(ctx context.Context) {
 	go func() {
 		defer wg.Done()
 		qbState, arState, dlItems = s.dlCol.Collect(cCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		gdUpload = s.rcloneCol.Collect(cCtx)
 	}()
 	wg.Wait()
 
@@ -246,6 +259,7 @@ func (s *Server) refreshFast(ctx context.Context) {
 		snap.Downloads.TotalUlSpeed = totalUl
 		snap.Downloads.SpeedHistory = history
 		snap.Downloads.Items = dlItems
+		snap.Downloads.GDriveUpload = gdUpload
 	})
 }
 

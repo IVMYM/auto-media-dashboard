@@ -288,6 +288,24 @@ export interface LibraryItem {
   episodes?: string;
 }
 
+export interface GDriveUploadItem {
+  name: string;
+  source: 'rclone-mount' | 'rclone-move';
+  bytes: number;
+  size: number;
+  progress: number;
+  speed: number;
+  eta: number;
+}
+
+export interface GDriveUploadState {
+  totalSpeed: number;
+  activeCount: number;
+  queuedCount: number;
+  cacheBytes: number;
+  items: GDriveUploadItem[];
+}
+
 export interface DashboardSnapshot {
   version: number;
   generatedAt: string;
@@ -308,6 +326,7 @@ export interface DashboardSnapshot {
     speedHistory: SpeedPoint[];
     items: DownloadItem[];
     arrQueue: ArrQueueItem[];
+    gdriveUpload?: GDriveUploadState;
   };
   calendar: CalendarItem[];
   wanted: WantedItem[];
