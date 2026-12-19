@@ -119,42 +119,51 @@ export function LibraryMedia({ data, hostIp }: Props) {
         </div>
         <div className="panel-body">
           <div className="media-grid">
-            {items.map((it) => (
-              <div key={`${it.service}-${it.id}`} className="media-card">
-                <div className="media-poster">
-                  {it.posterUrl ? (
-                    <img src={it.posterUrl} alt={it.title} loading="lazy" />
-                  ) : it.service === 'radarr' ? (
-                    <Film size={28} />
-                  ) : (
-                    <Tv size={28} />
-                  )}
-                  <span className={`badge media-poster-tag ${it.service === 'radarr' ? 'amber' : 'blue'}`}>
-                    {it.service === 'radarr' ? '电影' : '剧集'}
-                  </span>
-                  {it.rating ? (
-                    <span className="media-poster-rating">★ {it.rating.toFixed(1)}</span>
-                  ) : null}
-                </div>
-                <div className="media-body">
-                  <div className="media-title" title={it.title}>
-                    {it.title}
-                  </div>
-                  <div className="media-sub mono">
-                    <span>{it.year || '--'}</span>
-                    <span>
-                      {it.episodes
-                        ? it.episodes
-                        : it.sizeOnDisk > 0
-                          ? formatBytes(it.sizeOnDisk)
-                          : it.hasFile
-                            ? '已入库'
-                            : '缺失'}
+            {items.map((it) => {
+              const watchUrl = `${jellyfinUrl}/web/index.html#!/search.html?query=${encodeURIComponent(it.title)}`;
+              return (
+                <a
+                  key={`${it.service}-${it.id}`}
+                  href={watchUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="media-card"
+                  title={`在 Jellyfin 中观看《${it.title}》`}
+                  style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}
+                >
+                  <div className="media-poster">
+                    {it.posterUrl ? (
+                      <img src={it.posterUrl} alt={it.title} loading="lazy" />
+                    ) : it.service === 'radarr' ? (
+                      <Film size={28} />
+                    ) : (
+                      <Tv size={28} />
+                    )}
+                    <span className={`badge media-poster-tag ${it.service === 'radarr' ? 'amber' : 'blue'}`}>
+                      {it.service === 'radarr' ? '电影' : '剧集'}
                     </span>
+                    {it.rating ? (
+                      <span className="media-poster-rating">★ {it.rating.toFixed(1)}</span>
+                    ) : null}
                   </div>
-                </div>
-              </div>
-            ))}
+                  <div className="media-body">
+                    <div className="media-title" title={it.title}>
+                      {it.title}
+                    </div>
+                    <div className="media-sub mono">
+                      <span>{it.year || '--'}</span>
+                      <span>
+                        {it.episodes
+                          ? it.episodes
+                          : it.sizeOnDisk > 0
+                            ? formatBytes(it.sizeOnDisk)
+                            : '已入库'}
+                      </span>
+                    </div>
+                  </div>
+                </a>
+              );
+            })}
           </div>
           {items.length === 0 && <div className="empty-state">暂无匹配的影视项目</div>}
         </div>
