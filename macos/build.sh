@@ -17,9 +17,13 @@ ICONSET_DIR="${BUILD_DIR}/AppIcon.iconset"
 rm -rf "$BUILD_DIR" "$DIST_DIR"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$DIST_DIR" "$ICONSET_DIR"
 
-echo "1/4 Generating app icon..."
+echo "1/4 Preparing app icon..."
 ICON_PNG="${BUILD_DIR}/icon_1024.png"
-swift "$SCRIPT_DIR/make_icon.swift" "$ICON_PNG"
+if [ -f "$SCRIPT_DIR/AppIcon.png" ]; then
+  cp "$SCRIPT_DIR/AppIcon.png" "$ICON_PNG"
+else
+  swift "$SCRIPT_DIR/make_icon.swift" "$ICON_PNG"
+fi
 
 for sz in 16 32 128 256 512; do
   sips -z "$sz" "$sz" "$ICON_PNG" --out "${ICONSET_DIR}/icon_${sz}x${sz}.png" >/dev/null
