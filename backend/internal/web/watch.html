@@ -301,6 +301,9 @@
     const proto = location.protocol === 'https:' ? 'https:' : 'http:';
 
     function jfBase() {
+      if (hostIp === 'tv.xxznote.eu.org') {
+        return 'https://jf.xxznote.eu.org';
+      }
       const port = (snap && snap.services && snap.services.jellyfin && snap.services.jellyfin.externalPort) || 8096;
       return `${proto}//${hostIp}:${port}`;
     }
