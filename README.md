@@ -78,9 +78,49 @@ docker compose up -d --build --remove-orphans
 ├── .env.example             # 环境变量模板
 ├── backend/                 # Go 高性能并发采集、锁自由快照、SSE 与控制接口
 ├── frontend/                # Vite + React 19 + TypeScript 控制台界面
+├── macos/                   # 原生 Swift macOS 控制台（WKWebView + DMG）
+├── ios/                     # 原生 Swift iOS「家庭影院」客户端
 ├── config/                  # 原版 Homepage YAML 配置（legacy profile 兼容）
 └── media-health/            # 独立版 Python 健康检测脚本（已同步并发与缓存优化）
 ```
+
+## 原生 macOS / iOS 应用
+
+控制台继续跑在服务器 `:3000`。桌面和手机用原生壳连接同一套服务，不需要再开浏览器。
+
+### macOS 控制台
+
+原生窗口加载完整控制台，支持菜单栏常驻、服务器地址设置和 DMG 安装包。
+
+```bash
+./macos/build.sh
+open "macos/build/Auto Media Dashboard.app"
+```
+
+产物：`macos/dist/AutoMediaDashboard-2.0.0-<arch>.dmg`。默认连接 `http://100.88.189.65:3000`，可在应用菜单「服务器地址设置…」里修改。
+
+### iOS 家庭影院
+
+原生 iPhone / iPad 应用加载 `/watch`：片库、找片、下载进度。Jellyfin 播放链接会跳出到系统浏览器或播放器。点右上角「设置」，或摇一摇，可改服务器地址。
+
+```bash
+# 模拟器包
+./ios/build.sh
+
+# 安装并启动到可用 iPhone 模拟器
+INSTALL_SIMULATOR=1 ./ios/build.sh
+
+# 真机包（需本机已配置签名；脚本默认仍是 ad-hoc）
+IOS_SDK=iphoneos ./ios/build.sh
+```
+
+产物：`ios/build/iphonesimulator/家庭影院.app` 与 `ios/dist/FamilyCinema-2.0.0-iphonesimulator.zip`。模拟器调试时可指定地址：
+
+```bash
+FAMILY_CINEMA_SERVER_URL=http://127.0.0.1:3000 INSTALL_SIMULATOR=1 ./ios/build.sh
+```
+
+真机安装需要用自己的 Apple 开发者证书重新签名后再装到设备。
 
 ## License
 

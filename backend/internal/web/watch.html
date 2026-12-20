@@ -224,6 +224,13 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     .tip-close { background: none; border: 0; color: var(--sub); font-size: 18px; cursor: pointer; padding: 0 4px; }
+    html.amd-native-app, html.amd-native-app body, html.amd-native-app *:not(input):not(textarea) {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+    #nativeSettingsBtn { display: none; border: 0; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -232,7 +239,10 @@
       <img src="/watch/icon.png" alt="家庭影院" />
       <div class="brand-title">家庭影院</div>
     </div>
-    <a id="jfHeaderBtn" class="header-link" href="#" target="_blank">打开播放器</a>
+    <div class="header-actions">
+      <button id="nativeSettingsBtn" class="header-link" type="button">设置</button>
+      <a id="jfHeaderBtn" class="header-link" href="#" target="_blank">打开播放器</a>
+    </div>
   </header>
 
   <main class="container">
@@ -614,8 +624,20 @@
       document.getElementById('installTip').style.display = 'none';
     }
 
-    if (!window.navigator.standalone && /iPhone|iPad|iPod/i.test(navigator.userAgent) && !localStorage.getItem('amd_watch_tip_hide')) {
+    const isNativeShell = window.__amdNativeApp
+      || window.navigator.standalone
+      || window.matchMedia('(display-mode: standalone)').matches;
+    if (!isNativeShell && /iPhone|iPad|iPod/i.test(navigator.userAgent) && !localStorage.getItem('amd_watch_tip_hide')) {
       document.getElementById('installTip').style.display = 'flex';
+    }
+    if (window.__amdNativeApp) {
+      const settingsBtn = document.getElementById('nativeSettingsBtn');
+      settingsBtn.style.display = 'inline-block';
+      settingsBtn.addEventListener('click', () => {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.settings) {
+          window.webkit.messageHandlers.settings.postMessage('open');
+        }
+      });
     }
 
     async function refresh() {
