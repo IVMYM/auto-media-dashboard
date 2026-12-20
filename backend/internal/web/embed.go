@@ -16,6 +16,15 @@ import (
 //go:embed all:dist
 var distFS embed.FS
 
+//go:embed watch.html
+var watchHTML []byte
+
+//go:embed watch.webmanifest
+var watchManifest []byte
+
+//go:embed watch_icon.png
+var watchIcon []byte
+
 type cachedAsset struct {
 	contentType string
 	raw         []byte
@@ -88,6 +97,26 @@ func NewHandler() *Handler {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
+	switch p {
+	case "/watch", "/watch/", "/watch/index.html":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(watchHTML)
+		return
+	case "/watch/manifest.webmanifest":
+		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(watchManifest)
+		return
+	case "/watch/icon.png":
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(watchIcon)
+		return
+	}
 	if p == "/" || p == "" {
 		p = "/index.html"
 	}
