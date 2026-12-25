@@ -1,0 +1,14 @@
+.env
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+macos/build/
+macos/dist/
+ios/build/
+ios/dist/
+ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+frontend/node_modules/
+backend/internal/web/dist/assets/
+*.tsbuildinfo
+data/

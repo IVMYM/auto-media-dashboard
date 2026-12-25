@@ -1,0 +1,17 @@
+title: 影音自动化控制台
+theme: dark
+color: slate
+headerStyle: clean
+layout:
+  全链路健康监控:
+    style: row
+    columns: 1
+  自动化追剧与搜索:
+    style: row
+    columns: 3
+  下载引擎:
+    style: row
+    columns: 2
+  媒体库与播放:
+    style: row
+    columns: 1

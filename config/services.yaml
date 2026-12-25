@@ -1,0 +1,92 @@
+- 全链路健康监控:
+    - 管道健康状态:
+        icon: mdi-heart-pulse
+        description: 实时检测容器服务、索引器健康度、系统告警与 Google Drive 挂载
+        widget:
+          type: customapi
+          url: http://media-health:9999/
+          refreshInterval: 30000
+          mappings:
+            - field: services
+              label: 容器在线
+            - field: indexers
+              label: 索引健康
+            - field: alerts
+              label: 系统告警
+              format: number
+            - field: gdrive
+              label: Google Drive
+
+- 自动化追剧与搜索:
+    - Prowlarr:
+        icon: prowlarr.png
+        href: http://{{HOMEPAGE_VAR_HOST_IP}}:9696
+        description: 磁力与索引聚合中心
+        widget:
+          type: prowlarr
+          url: http://prowlarr:9696
+          key: {{HOMEPAGE_VAR_PROWLARR_KEY}}
+    - Radarr:
+        icon: radarr.png
+        href: http://{{HOMEPAGE_VAR_HOST_IP}}:7878
+        description: 电影自动追踪与重命名
+        widget:
+          type: radarr
+          url: http://radarr:7878
+          key: {{HOMEPAGE_VAR_RADARR_KEY}}
+    - Sonarr:
+        icon: sonarr.png
+        href: http://{{HOMEPAGE_VAR_HOST_IP}}:8989
+        description: 剧集自动追更与归档
+        widget:
+          type: sonarr
+          url: http://sonarr:8989
+          key: {{HOMEPAGE_VAR_SONARR_KEY}}
+
+- 下载引擎:
+    - qBittorrent (Google Drive):
+        icon: qbittorrent.png
+        href: http://{{HOMEPAGE_VAR_HOST_IP}}:8090
+        description: 主力 BT/磁力下载 → 自动入库
+        widget:
+          type: qbittorrent
+          url: http://host.docker.internal:8090
+          username: {{HOMEPAGE_VAR_QB_USER}}
+          password: {{HOMEPAGE_VAR_QB_PASS}}
+    - AriaNg (Aria2):
+        icon: ariang.png
+        href: http://{{HOMEPAGE_VAR_HOST_IP}}:6880
+        description: 备用直链/磁力下载 → Movies/
+        widget:
+          type: customapi
+          url: http://host.docker.internal:6800/jsonrpc
+          refreshInterval: 5000
+          method: POST
+          requestBody:
+            id: homepage
+            jsonrpc: "2.0"
+            method: aria2.getGlobalStat
+            params:
+              - token:{{HOMEPAGE_VAR_ARIA2_SECRET}}
+          mappings:
+            - field: result.numActive
+              label: 下载中
+              format: number
+            - field: result.numWaiting
+              label: 等待中
+              format: number
+            - field: result.downloadSpeed
+              label: 下载速度
+              format: bytes
+              suffix: /s
+            - field: result.uploadSpeed
+              label: 上传速度
+              format: bytes
+              suffix: /s
+
+- 媒体库与播放:
+    - Jellyfin:
+        icon: jellyfin.png
+        href: http://{{HOMEPAGE_VAR_HOST_IP}}:8096
+        description: 私人媒体服务器（挂载 Google Drive）
+        ping: http://{{HOMEPAGE_VAR_HOST_IP}}:8096

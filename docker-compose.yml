@@ -1,0 +1,60 @@
+services:
+  homepage:
+    build: .
+    container_name: homepage
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - PORT=3000
+      - HEALTH_PORT=9999
+      - PROWLARR_INTERNAL_URL=${PROWLARR_INTERNAL_URL:-http://prowlarr:9696}
+      - RADARR_INTERNAL_URL=${RADARR_INTERNAL_URL:-http://radarr:7878}
+      - SONARR_INTERNAL_URL=${SONARR_INTERNAL_URL:-http://sonarr:8989}
+      - GDRIVE_MOUNT_PATH=/mnt/gdrive
+      - MONITOR_CONTAINERS=${MONITOR_CONTAINERS:-prowlarr,radarr,sonarr,homepage}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:3000:3000"
+    volumes:
+      - ./data:/app/data
+      - ${GDRIVE_MOUNT_HOST:-/mnt/gdrive}:/mnt/gdrive:ro,rslave
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      media-net:
+        aliases:
+          - media-health
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  # 可选：若需回退或对比原版 Homepage，可使用 docker compose --profile legacy up -d
+  homepage-legacy:
+    profiles: ["legacy"]
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage-legacy
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOMEPAGE_ALLOWED_HOSTS=${HOMEPAGE_ALLOWED_HOSTS:-*}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:3001:3000"
+    volumes:
+      - ./config:/app/config
+      - ${GDRIVE_MOUNT_HOST:-/mnt/gdrive}:/mnt/gdrive:ro,rslave
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - media-net
+
+networks:
+  media-net:
+    name: ${MEDIA_NETWORK:-media-net}
+    external: false

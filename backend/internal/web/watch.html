@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="家庭影院" />
+  <meta name="theme-color" content="#0b0f17" />
+  <link rel="manifest" href="/watch/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/watch/icon.png" />
+  <link rel="icon" type="image/png" href="/watch/icon.png" />
+  <title>家庭影院</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #131a26;
+      --card-2: #192233;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f8fafc;
+      --sub: #94a3b8;
+      --accent: #38bdf8;
+      --accent-grad: linear-gradient(135deg, #6366f1, #38bdf8);
+      --green: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+      overscroll-behavior-y: none;
+    }
+    body {
+      padding-top: var(--safe-top);
+      padding-bottom: calc(74px + var(--safe-bottom));
+      min-height: 100vh;
+    }
+    .header {
+      position: sticky; top: 0; z-index: 20;
+      padding: calc(var(--safe-top) + 12px) 16px 12px;
+      margin-top: calc(var(--safe-top) * -1);
+      background: rgba(11, 15, 23, 0.85);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 30px; height: 30px; border-radius: 8px; }
+    .brand-title { font-size: 19px; font-weight: 700; letter-spacing: -0.3px; }
+    .header-link {
+      font-size: 13px; color: var(--accent); text-decoration: none;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      font-weight: 600;
+    }
+    .container { padding: 14px 16px 24px; max-width: 720px; margin: 0 auto; }
+    .chips { display: flex; gap: 8px; margin-bottom: 14px; overflow-x: auto; padding-bottom: 2px; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--sub);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 13.5px; font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--accent-grad);
+      color: #fff; border-color: transparent;
+      font-weight: 600;
+    }
+    .section-title {
+      font-size: 16px; font-weight: 700; margin: 18px 0 10px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .section-title span { font-size: 12px; color: var(--sub); font-weight: 500; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (min-width: 560px) {
+      .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .poster-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex; flex-direction: column;
+      text-decoration: none; color: inherit;
+    }
+    .poster-wrap {
+      position: relative; aspect-ratio: 2 / 3;
+      background: var(--card-2); overflow: hidden;
+    }
+    .poster-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .poster-fallback {
+      width: 100%; height: 100%;
+      display: grid; place-items: center;
+      color: var(--sub); font-size: 28px;
+    }
+    .tag {
+      position: absolute; top: 8px; left: 8px;
+      padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700;
+      backdrop-filter: blur(8px);
+    }
+    .tag.movie { background: rgba(245, 158, 11, 0.88); color: #111; }
+    .tag.tv { background: rgba(56, 189, 248, 0.9); color: #082f49; }
+    .tag.hot { background: rgba(244, 63, 94, 0.9); color: #fff; }
+    .rating {
+      position: absolute; top: 8px; right: 8px;
+      padding: 3px 7px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.72);
+      font-size: 11px; font-weight: 600; color: #fbbf24;
+    }
+    .play-pill {
+      position: absolute; bottom: 8px; right: 8px;
+      padding: 5px 10px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.92);
+      color: #fff; font-size: 11.5px; font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .card-body { padding: 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .card-title {
+      font-size: 13.5px; font-weight: 600; line-height: 1.3;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .card-meta { font-size: 11.5px; color: var(--sub); display: flex; justify-content: space-between; }
+    .btn {
+      width: 100%; border: 0; border-radius: 10px;
+      padding: 9px 12px; font-size: 13px; font-weight: 600;
+      background: var(--accent-grad); color: #fff;
+      cursor: pointer; margin-top: auto;
+    }
+    .btn.done { background: rgba(16, 185, 129, 0.16); color: var(--green); }
+    .btn.ghost { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
+    .btn:disabled { opacity: 0.65; }
+    .search-box {
+      display: flex; gap: 8px; margin-bottom: 14px;
+    }
+    .search-input {
+      flex: 1; padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 16px; outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .search-btn {
+      padding: 0 18px; border-radius: 12px; border: 0;
+      background: var(--accent-grad); color: #fff;
+      font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    .row-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px;
+      display: flex; gap: 12px; align-items: center;
+      margin-bottom: 10px;
+    }
+    .row-poster {
+      width: 52px; height: 78px; border-radius: 8px;
+      object-fit: cover; background: var(--card-2); flex-shrink: 0;
+    }
+    .row-main { flex: 1; min-width: 0; }
+    .row-title { font-size: 14.5px; font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+    .row-sub { font-size: 12px; color: var(--sub); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .row-action { flex-shrink: 0; }
+    .row-action .btn { width: auto; padding: 8px 13px; white-space: nowrap; }
+    .progress-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px; margin-bottom: 10px;
+    }
+    .progress-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+    .progress-name { font-size: 14px; font-weight: 600; word-break: break-word; flex: 1; }
+    .progress-pct { font-size: 13px; font-weight: 700; color: var(--accent); flex-shrink: 0; }
+    .progress-pct.green { color: var(--green); }
+    .bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-bottom: 6px; }
+    .bar > div { height: 100%; border-radius: 999px; background: var(--accent-grad); transition: width 0.3s; }
+    .bar.green > div { background: linear-gradient(90deg, #10b981, #34d399); }
+    .progress-sub { font-size: 12px; color: var(--sub); display: flex; justify-content: space-between; }
+    .empty { text-align: center; padding: 36px 16px; color: var(--sub); font-size: 14px; line-height: 1.6; }
+    .tabbar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+      padding: 8px 12px calc(8px + var(--safe-bottom));
+      background: rgba(11, 15, 23, 0.92);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    }
+    .tab-btn {
+      background: none; border: 0; color: var(--sub);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 11px; font-weight: 600; padding: 4px 0; cursor: pointer;
+    }
+    .tab-btn.active { color: var(--accent); }
+    .tab-icon { font-size: 20px; line-height: 1.1; }
+    .toast {
+      position: fixed; left: 16px; right: 16px; bottom: calc(82px + var(--safe-bottom));
+      z-index: 50; padding: 12px 16px; border-radius: 12px;
+      background: #1e293b; border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #fff; font-size: 13.5px; font-weight: 500;
+      text-align: center; box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+      display: none;
+    }
+    .toast.err { border-color: rgba(244, 63, 94, 0.65); }
+    .tip-card {
+      background: linear-gradient(135deg, rgba(99,102,241,0.16), rgba(56,189,248,0.12));
+      border: 1px solid rgba(56,189,248,0.28);
+      border-radius: 14px; padding: 12px 14px;
+      font-size: 12.5px; color: #cbd5e1; margin-bottom: 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .tip-close { background: none; border: 0; color: var(--sub); font-size: 18px; cursor: pointer; padding: 0 4px; }
+    html.amd-native-app, html.amd-native-app body, html.amd-native-app *:not(input):not(textarea) {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+    #nativeSettingsBtn { display: none; border: 0; cursor: pointer; }
+    .back-top {
+      position: fixed; right: 16px; bottom: calc(82px + var(--safe-bottom));
+      z-index: 40; width: 44px; height: 44px; border-radius: 50%;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(19, 26, 38, 0.88);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      color: var(--accent); font-size: 18px; font-weight: 700;
+      display: grid; place-items: center; cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      opacity: 0; transform: translateY(14px) scale(0.92);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .back-top.show { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <img src="/watch/icon.png" alt="家庭影院" />
+      <div class="brand-title">家庭影院</div>
+    </div>
+    <div class="header-actions">
+      <button id="nativeSettingsBtn" class="header-link" type="button">设置</button>
+      <a id="jfHeaderBtn" class="header-link" href="#" target="_blank">打开播放器</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="installTip" class="tip-card" style="display:none;">
+      <span>点 Safari 底部「分享」→「添加到主屏幕」，即可像 App 一样使用</span>
+      <button class="tip-close" onclick="dismissTip()">×</button>
+    </div>
+
+    <!-- TAB 1: Library -->
+    <section id="view-library">
+      <div class="chips">
+        <button class="chip active" data-lib="all" onclick="setLibFilter('all', this)">全部可看</button>
+        <button class="chip" data-lib="radarr" onclick="setLibFilter('radarr', this)">电影</button>
+        <button class="chip" data-lib="sonarr" onclick="setLibFilter('sonarr', this)">电视剧</button>
+      </div>
+      <div id="libGrid" class="grid"></div>
+    </section>
+
+    <!-- TAB 2: Search & Discover -->
+    <section id="view-search" style="display:none;">
+      <form class="search-box" onsubmit="doSearch(event)">
+        <input id="searchInput" class="search-input" type="search" placeholder="输入电影或剧名（中英文都能搜）" autocomplete="off" />
+        <button id="searchBtn" class="search-btn" type="submit">搜索</button>
+      </form>
+      <div id="searchResults"></div>
+      <div id="discoverWrap">
+        <div class="section-title">为你精选推荐 <span id="recCount"></span></div>
+        <div id="recGrid" class="grid"></div>
+        <div class="section-title">本周热门电影 <span id="hotCount"></span></div>
+        <div id="hotGrid" class="grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Progress -->
+    <section id="view-progress" style="display:none;">
+      <div class="section-title">正在下载 <span id="dlSpeedText"></span></div>
+      <div id="dlList"></div>
+      <div class="section-title">正在同步到云盘 <span id="upSpeedText"></span></div>
+      <div id="upList"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button class="tab-btn active" data-tab="library" onclick="switchTab('library')">
+      <span class="tab-icon">🎬</span>
+      <span>片库</span>
+    </button>
+    <button class="tab-btn" data-tab="search" onclick="switchTab('search')">
+      <span class="tab-icon">🔍</span>
+      <span>找片</span>
+    </button>
+    <button class="tab-btn" data-tab="progress" onclick="switchTab('progress')">
+      <span class="tab-icon">⏬</span>
+      <span id="progTabLabel">进度</span>
+    </button>
+  </nav>
+
+  <div id="toast" class="toast"></div>
+  <button id="backTopBtn" class="back-top" type="button" aria-label="返回顶部" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
+
+  <script>
+    let snap = null;
+    let libFilter = 'all';
+    let discoverLoaded = false;
+
+    const hostIp = location.hostname || '127.0.0.1';
+    const proto = location.protocol === 'https:' ? 'https:' : 'http:';
+
+    function jfBase() {
+      const port = (snap && snap.services && snap.services.jellyfin && snap.services.jellyfin.externalPort) || 8096;
+      return `${proto}//${hostIp}:${port}`;
+    }
+
+    function watchUrl(item) {
+      if (item && item.jellyfinId) {
+        return `${jfBase()}/web/index.html#!/details?id=${encodeURIComponent(item.jellyfinId)}`;
+      }
+      return `${jfBase()}/web/index.html#!/search.html?query=${encodeURIComponent(item.title || '')}`;
+    }
+
+    function fmtBytes(b) {
+      if (!b || b <= 0) return '0 B';
+      const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+      const i = Math.min(Math.floor(Math.log(b) / Math.log(1024)), u.length - 1);
+      return (b / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + ' ' + u[i];
+    }
+
+    function fmtSpeed(b) {
+      return fmtBytes(b) + '/s';
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    let toastTimer = null;
+    function toast(msg, isErr) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'toast' + (isErr ? ' err' : '');
+      el.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2800);
+    }
+
+    function switchTab(name) {
+      ['library', 'search', 'progress'].forEach(t => {
+        document.getElementById('view-' + t).style.display = (t === name) ? '' : 'none';
+        document.querySelector(`.tab-btn[data-tab="${t}"]`).classList.toggle('active', t === name);
+      });
+      if (name === 'search' && !discoverLoaded) {
+        loadDiscover();
+      }
+    }
+
+    function setLibFilter(f, btn) {
+      libFilter = f;
+      document.querySelectorAll('[data-lib]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderLibrary();
+    }
+
+    function renderLibrary() {
+      const grid = document.getElementById('libGrid');
+      if (!snap) {
+        grid.innerHTML = '<div class="empty" style="grid-column:1/-1">正在加载片库...</div>';
+        return;
+      }
+      const list = (snap.library || []).filter(it => {
+        if (!(it.hasFile || it.sizeOnDisk > 0)) return false;
+        if (libFilter !== 'all' && it.service !== libFilter) return false;
+        return true;
+      });
+      if (!list.length) {
+        grid.innerHTML = '<div class="empty" style="grid-column:1/-1">这里暂时没有影片，去「找片」搜一部想看的吧</div>';
+        return;
+      }
+      grid.innerHTML = list.map(it => {
+        const isMovie = it.service === 'radarr';
+        const sub = isMovie ? (it.sizeOnDisk > 0 ? fmtBytes(it.sizeOnDisk) : '可观看') : (it.episodes || '剧集');
+        return `
+          <a class="poster-card" href="${watchUrl(it)}" target="_blank" rel="noreferrer">
+            <div class="poster-wrap">
+              ${it.posterUrl ? `<img src="${esc(it.posterUrl)}" loading="lazy" alt="${esc(it.title)}" />` : `<div class="poster-fallback">${isMovie ? '🎬' : '📺'}</div>`}
+              <span class="tag ${isMovie ? 'movie' : 'tv'}">${isMovie ? '电影' : '剧集'}</span>
+              ${it.rating ? `<span class="rating">★ ${Number(it.rating).toFixed(1)}</span>` : ''}
+              <span class="play-pill">▶ 观看</span>
+            </div>
+            <div class="card-body">
+              <div class="card-title">${esc(it.title)}</div>
+              <div class="card-meta"><span>${it.year || ''}</span><span>${esc(sub)}</span></div>
+            </div>
+          </a>`;
+      }).join('');
+    }
+
+    function renderProgress() {
+      if (!snap) return;
+      const dlItems = ((snap.downloads && snap.downloads.items) || []).filter(d => !d.isAdult && d.category !== 'adult');
+      const gd = (snap.downloads && snap.downloads.gdriveUpload) || {};
+      const upItems = (gd.items || []).filter(u => !String(u.name || '').toLowerCase().includes('private/jav'));
+      const activeTotal = dlItems.filter(x => x.state === 'downloading').length + upItems.length;
+      document.getElementById('progTabLabel').textContent = activeTotal > 0 ? `进度 (${activeTotal})` : '进度';
+      document.getElementById('dlSpeedText').textContent = dlItems.length ? fmtSpeed(snap.downloads.totalDlSpeed || 0) : '';
+      document.getElementById('upSpeedText').textContent = upItems.length ? fmtSpeed(gd.totalSpeed || 0) : '';
+
+      const dlEl = document.getElementById('dlList');
+      if (!dlItems.length) {
+        dlEl.innerHTML = '<div class="empty">当前没有正在下载的影片</div>';
+      } else {
+        dlEl.innerHTML = dlItems.map(d => {
+          const pct = Number(d.progress || 0);
+          const done = pct >= 99.9 || d.state === 'completed' || d.state === 'seeding';
+          return `
+            <div class="progress-card">
+              <div class="progress-head">
+                <div class="progress-name">${esc(d.name)}</div>
+                <div class="progress-pct ${done ? 'green' : ''}">${done ? '已完成' : pct.toFixed(1) + '%'}</div>
+              </div>
+              <div class="bar ${done ? 'green' : ''}"><div style="width:${Math.min(100, pct)}%"></div></div>
+              <div class="progress-sub">
+                <span>${done ? '准备同步到云盘' : '下载中 · ' + fmtSpeed(d.dlSpeed || 0)}</span>
+                <span>${fmtBytes(d.size || 0)}</span>
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      const upEl = document.getElementById('upList');
+      if (!upItems.length) {
+        upEl.innerHTML = '<div class="empty">所有影片都已同步到云盘啦</div>';
+      } else {
+        upEl.innerHTML = upItems.map(u => {
+          const pct = Number(u.progress || 0);
+          return `
+            <div class="progress-card">
+              <div class="progress-head">
+                <div class="progress-name">${esc(u.name)}</div>
+                <div class="progress-pct green">${pct.toFixed(1)}%</div>
+              </div>
+              <div class="bar green"><div style="width:${Math.min(100, pct)}%"></div></div>
+              <div class="progress-sub">
+                <span>同步云盘 · ${fmtSpeed(u.speed || 0)}</span>
+                <span>${fmtBytes(u.bytes || 0)} / ${fmtBytes(u.size || 0)}</span>
+              </div>
+            </div>`;
+        }).join('');
+      }
+    }
+
+    async function loadDiscover() {
+      discoverLoaded = true;
+      try {
+        const list = await fetch('/api/discover').then(r => r.json());
+        const recs = (list || []).filter(x => x.isRecommendation && !x.inLibrary).slice(0, 12);
+        const hots = (list || []).filter(x => (x.isTrending || x.isPopular) && !x.inLibrary).slice(0, 12);
+        window.__discoverMap = {};
+        (list || []).forEach(x => { window.__discoverMap[x.tmdbId] = x; });
+        document.getElementById('recCount').textContent = recs.length + ' 部';
+        document.getElementById('hotCount').textContent = hots.length + ' 部';
+        const cardHtml = (it, hot) => `
+          <div class="poster-card">
+            <div class="poster-wrap">
+              ${it.posterUrl ? `<img src="${esc(it.posterUrl)}" loading="lazy" />` : `<div class="poster-fallback">🎬</div>`}
+              <span class="tag ${hot ? 'hot' : 'movie'}">${hot ? '热门' : '推荐'}</span>
+              ${it.rating ? `<span class="rating">★ ${Number(it.rating).toFixed(1)}</span>` : ''}
+            </div>
+            <div class="card-body">
+              <div class="card-title">${esc(it.title)}</div>
+              <div class="card-meta"><span>${it.year || ''}</span><span>电影</span></div>
+              <button class="btn" onclick="addDiscover(${it.tmdbId}, this)">帮我下载</button>
+            </div>
+          </div>`;
+        document.getElementById('recGrid').innerHTML = recs.map(x => cardHtml(x, false)).join('') || '<div class="empty" style="grid-column:1/-1">暂无推荐</div>';
+        document.getElementById('hotGrid').innerHTML = hots.map(x => cardHtml(x, true)).join('') || '<div class="empty" style="grid-column:1/-1">暂无热门</div>';
+      } catch (e) {
+        discoverLoaded = false;
+      }
+    }
+
+    async function addDiscover(tmdbId, btn) {
+      const it = (window.__discoverMap || {})[tmdbId];
+      if (!it) return;
+      btn.disabled = true; btn.textContent = '提交中...';
+      try {
+        const prof = (snap && snap.services.radarr.qualityProfiles[0]?.id) || 1;
+        const root = (snap && snap.services.radarr.rootFolders[0]?.path) || '/movies';
+        const r = await fetch('/api/radarr/add', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ movie: it.raw, qualityProfileId: prof, rootFolderPath: root })
+        });
+        if (!r.ok) throw new Error(await r.text());
+        btn.className = 'btn done'; btn.textContent = '已开始下载';
+        toast(`已把《${it.title}》加入下载，稍后在「进度」查看`);
+      } catch (e) {
+        btn.disabled = false; btn.textContent = '帮我下载';
+        toast('添加失败，可能已在下载列表里了', true);
+      }
+    }
+
+    async function doSearch(e) {
+      e.preventDefault();
+      const q = document.getElementById('searchInput').value.trim();
+      const out = document.getElementById('searchResults');
+      const wrap = document.getElementById('discoverWrap');
+      if (!q) { out.innerHTML = ''; wrap.style.display = ''; return; }
+      wrap.style.display = 'none';
+      const btn = document.getElementById('searchBtn');
+      btn.disabled = true; btn.textContent = '找片中';
+      out.innerHTML = '<div class="empty">正在同时搜索片库与国内外片源...</div>';
+      try {
+        const [lookup, prowlarr] = await Promise.all([
+          fetch('/api/lookup?type=all&q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => []),
+          fetch('/api/prowlarr/search?q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => []),
+        ]);
+        window.__lookupList = lookup || [];
+        window.__prowList = (prowlarr || []).slice(0, 15);
+        let html = '';
+
+        // Ready-to-watch local matches
+        const local = ((snap && snap.library) || []).filter(it => (it.hasFile || it.sizeOnDisk > 0) && it.title.toLowerCase().includes(q.toLowerCase()));
+        if (local.length) {
+          html += '<div class="section-title">片库已有，点一下直接看</div>';
+          html += local.map(it => `
+            <div class="row-card">
+              ${it.posterUrl ? `<img class="row-poster" src="${esc(it.posterUrl)}" />` : `<div class="row-poster" style="display:grid;place-items:center">🎬</div>`}
+              <div class="row-main">
+                <div class="row-title">${esc(it.title)} (${it.year || ''})</div>
+                <div class="row-sub">${it.service === 'radarr' ? '电影' : '电视剧'} · 已在云盘中</div>
+              </div>
+              <div class="row-action"><a class="btn done" style="text-decoration:none;display:inline-block" href="${watchUrl(it)}" target="_blank">播放</a></div>
+            </div>`).join('');
+        }
+
+        // Global movie/TV metadata matches
+        if (window.__lookupList.length) {
+          html += '<div class="section-title">全球影视（自动追更 / 下载）</div>';
+          html += window.__lookupList.slice(0, 12).map((it, idx) => `
+            <div class="row-card">
+              ${it.posterUrl ? `<img class="row-poster" src="${esc(it.posterUrl)}" />` : `<div class="row-poster" style="display:grid;place-items:center">${it.service === 'radarr' ? '🎬' : '📺'}</div>`}
+              <div class="row-main">
+                <div class="row-title">${esc(it.title)} (${it.year || ''})</div>
+                <div class="row-sub">${it.service === 'radarr' ? '电影' : '电视剧'}${it.rating ? ' · ★ ' + Number(it.rating).toFixed(1) : ''} · ${esc(it.overview || '')}</div>
+              </div>
+              <div class="row-action">
+                ${it.inLibrary
+                  ? `<span class="btn done" style="display:inline-block">已在库</span>`
+                  : `<button class="btn" onclick="addLookup(${idx}, this)">下载</button>`}
+              </div>
+            </div>`).join('');
+        }
+
+        // Prowlarr domestic & international torrent sources
+        if (window.__prowList.length) {
+          html += '<div class="section-title">更多国内外片源（直接下载）</div>';
+          html += window.__prowList.map((r, idx) => `
+            <div class="row-card">
+              <div class="row-main">
+                <div class="row-title">${esc(r.title)}</div>
+                <div class="row-sub">大小 ${fmtBytes(r.size)} · 热度 ${r.seeders || 0}</div>
+              </div>
+              <div class="row-action">
+                <button class="btn ghost" onclick="pushTorrent(${idx}, this)">下这部</button>
+              </div>
+            </div>`).join('');
+        }
+
+        if (!html) html = '<div class="empty">没有搜到相关片源，换个中英文关键词试试吧</div>';
+        out.innerHTML = html;
+      } catch (err) {
+        out.innerHTML = '<div class="empty">搜索暂时有点慢，请再试一次</div>';
+      } finally {
+        btn.disabled = false; btn.textContent = '搜索';
+      }
+    }
+
+    async function addLookup(idx, btn) {
+      const it = window.__lookupList[idx];
+      if (!it) return;
+      btn.disabled = true; btn.textContent = '添加中';
+      try {
+        if (it.service === 'radarr') {
+          const prof = (snap && snap.services.radarr.qualityProfiles[0]?.id) || 1;
+          const root = (snap && snap.services.radarr.rootFolders[0]?.path) || '/movies';
+          const r = await fetch('/api/radarr/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ movie: it.raw, qualityProfileId: prof, rootFolderPath: root }) });
+          if (!r.ok) throw new Error();
+        } else {
+          const prof = (snap && snap.services.sonarr.qualityProfiles[0]?.id) || 1;
+          const root = (snap && snap.services.sonarr.rootFolders[0]?.path) || '/tv';
+          const r = await fetch('/api/sonarr/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ series: it.raw, qualityProfileId: prof, rootFolderPath: root }) });
+          if (!r.ok) throw new Error();
+        }
+        btn.className = 'btn done'; btn.textContent = '已加入';
+        toast(`《${it.title}》已开始自动下载，稍后在「进度」查看`);
+      } catch {
+        btn.disabled = false; btn.textContent = '下载';
+        toast('可能已经在库里了，去「片库」或「进度」看看', true);
+      }
+    }
+
+    async function pushTorrent(idx, btn) {
+      const r = window.__prowList[idx];
+      const url = r && (r.magnetUrl || r.downloadUrl);
+      if (!url) return toast('这条片源暂时无法下载', true);
+      btn.disabled = true; btn.textContent = '推送中';
+      try {
+        const res = await fetch('/api/downloads/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ source: 'qb', url }) });
+        if (!res.ok) throw new Error();
+        btn.className = 'btn done'; btn.textContent = '下载中';
+        toast('已开始下载，完成后自动同步到云盘！');
+      } catch {
+        btn.disabled = false; btn.textContent = '下这部';
+        toast('推送失败，请稍后重试', true);
+      }
+    }
+
+    function dismissTip() {
+      localStorage.setItem('amd_watch_tip_hide', '1');
+      document.getElementById('installTip').style.display = 'none';
+    }
+
+    const isNativeShell = window.__amdNativeApp
+      || window.navigator.standalone
+      || window.matchMedia('(display-mode: standalone)').matches;
+    if (!isNativeShell && /iPhone|iPad|iPod/i.test(navigator.userAgent) && !localStorage.getItem('amd_watch_tip_hide')) {
+      document.getElementById('installTip').style.display = 'flex';
+    }
+    if (window.__amdNativeApp) {
+      const settingsBtn = document.getElementById('nativeSettingsBtn');
+      settingsBtn.style.display = 'inline-block';
+      settingsBtn.addEventListener('click', () => {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.settings) {
+          window.webkit.messageHandlers.settings.postMessage('open');
+        }
+      });
+    }
+
+    async function refresh() {
+      try {
+        const d = await fetch('/api/snapshot').then(r => r.json());
+        snap = d;
+        document.getElementById('jfHeaderBtn').href = jfBase();
+        renderLibrary();
+        renderProgress();
+      } catch {}
+    }
+
+    window.addEventListener('scroll', () => {
+      const btn = document.getElementById('backTopBtn');
+      if (btn) btn.classList.toggle('show', (window.scrollY || document.documentElement.scrollTop) > 260);
+    }, { passive: true });
+
+    refresh();
+    setInterval(refresh, 4000);
+  </script>
+</body>
+</html>
